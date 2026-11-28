@@ -320,7 +320,7 @@ public partial class MainWindow : Window
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         // No reenviar teclas mientras se escribe en el formulario.
-        if (e.Source is TextBox || e.Source is Button || MainTabs.SelectedIndex != 1) return;
+        if (e.Source is TextBox || e.Source is Button || MainTabs.SelectedIndex != 0) return;
 
         uint code = InputMap.ToEvdev(e.Key);
         if (code != 0) DispatchKey(code, true);
@@ -328,7 +328,7 @@ public partial class MainWindow : Window
 
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {
-        if (e.Source is TextBox || e.Source is Button || MainTabs.SelectedIndex != 1) return;
+        if (e.Source is TextBox || e.Source is Button || MainTabs.SelectedIndex != 0) return;
 
         uint code = InputMap.ToEvdev(e.Key);
         if (code != 0) DispatchKey(code, false);
@@ -417,7 +417,7 @@ public partial class MainWindow : Window
 
             StartButton.IsEnabled = false;
             StopButton.IsEnabled = true;
-            MainTabs.SelectedIndex = 1;
+            MainTabs.SelectedIndex = 0;
 
             UpdateExcludedRect();
         }
@@ -452,7 +452,7 @@ public partial class MainWindow : Window
             RefreshRecentList(RecentConnections.AddOrUpdate(RemoteHost, Token));
             Title = $"rdesk-util - {RemoteHost}";
             SetStatus($"Conectado a {RemoteHost}.", "Conectado");
-            MainTabs.SelectedIndex = 1;
+            MainTabs.SelectedIndex = 0;
 
             if (App.InjectTestInput)
                 _ = InjectTestInputLoopAsync();

@@ -20,13 +20,12 @@ The application follows the same visual pattern as the other `-Util` projects
 
 - **Connection bar** (always visible, on every tab): host/IP field (enabled
   only in client mode), shared token, *Conectar* and *Desconectar* buttons.
-- **Conexión**
-  - Mode selector: *Local (test)*, *Host (controlled machine)*,
-    *Cliente (this machine controls)*.
-  - **Conexiones rápidas**: recent destinations, connect with double-click or
-    button, and remove entries.
-- **Pantalla**: video preview and mouse/keyboard input forwarding. Key events
-  are only sent while this tab is active and no text field has focus.
+- **Conexión / Pantalla** (single tab): mode selector on the left
+  (*Local (test)*, *Host (controlled machine)*, *Cliente (this machine controls)*)
+  plus **Conexiones rápidas** (recent destinations, connect with double-click
+  or button, and remove entries); video preview and mouse/keyboard forwarding
+  on the right. Key events are only sent while this tab is active and no text
+  field has focus.
 - **Registro**: host/client log (last 200 lines).
 
 Recent destinations are stored in `~/.config/RDESK-Util/recent.json` (max 10,
