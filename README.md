@@ -84,6 +84,38 @@ rejection code `0xF1`. Video is JPEG at quality 80; `--fps` accepts 1–60
 
 ---
 
+## Installation
+
+Pre-built self-contained tarballs are published on the project's GitHub page:
+
+**https://github.com/mijocecr/rdesk-util/releases**
+
+### AUR (Arch Linux / Manjaro / EndeavourOS)
+
+RDESK‑Util is available in the Arch User Repository as `rdesk-util-bin`.
+
+Install with `yay`:
+
+```bash
+yay -S rdesk-util-bin
+```
+
+Install with `paru`:
+
+```bash
+paru -S rdesk-util-bin
+```
+
+Manual AUR clone:
+
+```bash
+git clone https://aur.archlinux.org/rdesk-util-bin.git
+cd rdesk-util-bin
+makepkg -si
+```
+
+---
+
 ## Building
 
 ```bash
