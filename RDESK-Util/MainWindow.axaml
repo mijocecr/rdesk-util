@@ -35,6 +35,52 @@
             </Grid>
         </Border>
 
+        <!-- BARRA DE CONEXION (visible en todas las pestañas) -->
+        <Border DockPanel.Dock="Top" Classes="StatusBar" BorderThickness="0,0,0,1" Padding="12,8">
+            <Grid ColumnDefinitions="Auto,Auto,240,Auto,160,Auto"
+                  VerticalAlignment="Center">
+
+                <TextBlock Text="Conexión"
+                           Classes="SectionTitle"
+                           Margin="0,0,14,0"
+                           VerticalAlignment="Center" />
+
+                <TextBlock Grid.Column="1"
+                           Text="Host / IP"
+                           Margin="0,0,6,0"
+                           VerticalAlignment="Center" />
+                <TextBox Grid.Column="2"
+                         x:Name="HostIpTextBox"
+                         PlaceholderText="192.168.1.50"
+                         Margin="0,0,14,0" />
+
+                <TextBlock Grid.Column="3"
+                           Text="Token"
+                           Margin="0,0,6,0"
+                           VerticalAlignment="Center" />
+                <TextBox Grid.Column="4"
+                         x:Name="TokenTextBox"
+                         Text="rdesk"
+                         Margin="0,0,14,0" />
+
+                <StackPanel Grid.Column="5"
+                            Orientation="Horizontal"
+                            Spacing="8">
+                    <Button x:Name="StartButton"
+                            Content="Conectar"
+                            Classes="Accent"
+                            Width="110"
+                            Click="OnStartClick" />
+                    <Button x:Name="StopButton"
+                            Content="Desconectar"
+                            Width="110"
+                            IsEnabled="False"
+                            Click="OnStopClick" />
+                </StackPanel>
+
+            </Grid>
+        </Border>
+
         <!-- BARRA DE ESTADO -->
         <Border DockPanel.Dock="Bottom" Classes="StatusBar">
             <TextBlock x:Name="StatusBarText"
@@ -50,7 +96,7 @@
             <TabItem Header="Conexión">
                 <Grid ColumnDefinitions="380,*" Margin="16">
 
-                    <!-- Formulario -->
+                    <!-- Modo -->
                     <Border Classes="Card" Margin="0,0,16,0">
                         <StackPanel Spacing="12">
 
@@ -72,37 +118,10 @@
                                              Click="OnModeChanged" />
                             </StackPanel>
 
-                            <TextBlock Text="IP del host"
-                                       Classes="SectionTitle"
-                                       Margin="0,6,0,0" />
-                            <TextBox x:Name="HostIpTextBox"
-                                     PlaceholderText="192.168.1.50"
-                                     IsEnabled="False" />
-
-                            <TextBlock Text="Token compartido"
-                                       Classes="SectionTitle"
-                                       Margin="0,6,0,0" />
-                            <TextBox x:Name="TokenTextBox"
-                                     Text="rdesk" />
-
-                            <StackPanel Orientation="Horizontal"
-                                        Spacing="8"
-                                        Margin="0,8,0,0">
-                                <Button x:Name="StartButton"
-                                        Content="Iniciar"
-                                        Classes="Accent"
-                                        Width="110"
-                                        Click="OnStartClick" />
-                                <Button x:Name="StopButton"
-                                        Content="Detener"
-                                        Width="110"
-                                        IsEnabled="False"
-                                        Click="OnStopClick" />
-                            </StackPanel>
-
                             <TextBlock x:Name="FormHintText"
                                        Classes="Subtitle"
                                        TextWrapping="Wrap"
+                                       Margin="0,8,0,0"
                                        Text="El modo local captura y muestra la pantalla sin red. Host y cliente deben usar el mismo token." />
 
                         </StackPanel>

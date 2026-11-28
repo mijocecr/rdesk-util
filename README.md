@@ -18,11 +18,11 @@ libei (EIS) for input injection.
 The application follows the same visual pattern as the other `-Util` projects
 (Fluent theme plus `Styles/*Colors.axaml` and `Styles/*Styles.axaml`):
 
+- **Connection bar** (always visible, on every tab): host/IP field (enabled
+  only in client mode), shared token, *Conectar* and *Desconectar* buttons.
 - **Conexión**
   - Mode selector: *Local (test)*, *Host (controlled machine)*,
     *Cliente (this machine controls)*.
-  - Host IP field (enabled only in client mode) and shared token.
-  - *Iniciar / Detener* buttons.
   - **Conexiones rápidas**: recent destinations, connect with double-click or
     button, and remove entries.
 - **Pantalla**: video preview and mouse/keyboard input forwarding. Key events
