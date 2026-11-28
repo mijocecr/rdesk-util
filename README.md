@@ -38,7 +38,7 @@ ordered by last use; the token is stored in plain text).
 | Mode | Role | Network |
 | --- | --- | --- |
 | `Local` | Preview + input test on the same machine | none |
-| `--host` | Controlled machine: captures, sends video, receives input | listens TCP `47890`, sends UDP `47891` |
+| `--host` | Controlled machine: captures, sends video, receives input. No local preview: the window minimizes so it does not cover the desktop | listens TCP `47890`, sends UDP `47891` |
 | `--connect <IP>` | Controlling machine: shows video, sends input | connects TCP `47890`, listens UDP `47891` |
 
 The host requires Wayland, the desktop portal, PipeWire and `libei.so.1` /

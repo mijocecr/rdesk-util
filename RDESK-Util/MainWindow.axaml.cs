@@ -21,6 +21,8 @@ public partial class MainWindow : Window
     private bool _sessionStarted;
     private bool _clientStarted;
     private bool _autoCapture = true;
+    private bool _localPreviewActive;
+    private bool _minimizedByHost;
 
     public void DisableAutoCapture() => _autoCapture = false;
 
@@ -45,6 +47,7 @@ public partial class MainWindow : Window
 
         if (!Design.IsDesignMode)
         {
+            _localPreviewActive = ShowPreview;
             InitializeUi();
 
             // Los modos por CLI arrancan solos; el modo local espera a la GUI.
@@ -92,7 +95,7 @@ public partial class MainWindow : Window
         FormHintText.Text = isClient
             ? "Conecta al host por TCP:47890 y recibe el vídeo por UDP:47891. El token debe coincidir."
             : isHost
-                ? "El host captura la pantalla, envía vídeo y recibe mouse/teclado. Necesita Wayland + portal + PipeWire/libei."
+                ? "El host captura y envía vídeo, pero no muestra el espejo local: la ventana se minimiza al iniciar. Restáurala para desconectar."
                 : "El modo local captura y muestra la pantalla sin red. Útil para probar el efecto espejo y los eventos.";
     }
 
@@ -100,6 +103,9 @@ public partial class MainWindow : Window
 
     private void OnStartClick(object? sender, RoutedEventArgs e)
     {
+        // Un host anterior puede haber desactivado el preview; aqui se restaura.
+        _localPreviewActive = ShowPreview;
+
         if (ModeClientRadio.IsChecked == true)
         {
             string host = HostIpTextBox.Text?.Trim() ?? "";
@@ -197,6 +203,13 @@ public partial class MainWindow : Window
 
     private void StopAll()
     {
+        if (_minimizedByHost)
+        {
+            WindowState = WindowState.Normal;
+            _minimizedByHost = false;
+        }
+        _localPreviewActive = ShowPreview;
+
         try { _host?.Dispose(); } catch { }
         try { _client?.Dispose(); } catch { }
         try { _session?.Dispose(); } catch { }
@@ -234,7 +247,8 @@ public partial class MainWindow : Window
 
     private void UpdateExcludedRect()
     {
-        if (RunMode == RdeskRunMode.Client || _session == null || Design.IsDesignMode || !MaskSelf || !ShowPreview)
+        // El host no muestra preview y su ventana está minimizada: no debe enmascarar nada.
+        if (RunMode != RdeskRunMode.Local || _session == null || Design.IsDesignMode || !MaskSelf || !_localPreviewActive)
             return;
 
         Screen? screen = Screens.ScreenFromWindow(this);
@@ -388,12 +402,16 @@ public partial class MainWindow : Window
 
         try
         {
-            bool needFrames = ShowPreview || RunMode == RdeskRunMode.Host;
+            // El host genera frames para la red, pero nunca muestra el espejo local.
+            if (RunMode == RdeskRunMode.Host)
+                _localPreviewActive = false;
+
+            bool needFrames = _localPreviewActive || RunMode == RdeskRunMode.Host;
             _session = new WaylanSession { RenderFrames = needFrames };
             _session.FrameRendered += bitmap =>
             {
                 Dispatcher.UIThread.VerifyAccess();
-                if (ShowPreview)
+                if (_localPreviewActive)
                 {
                     ScreenView.Source = bitmap;
                     StatusText.IsVisible = false;
@@ -408,7 +426,12 @@ public partial class MainWindow : Window
                 _host.Log += AppendLog;
                 _host.Start();
 
-                SetStatus($"Host activo en TCP:{ControlPort} / UDP:{VideoPort}", "Host activo");
+                // Sin preview ni mascara: la ventana no debe tapar el escritorio controlado.
+                _session.ExcludedRect = default;
+                WindowState = WindowState.Minimized;
+                _minimizedByHost = true;
+                SetStatus($"Host activo en TCP:{ControlPort} / UDP:{VideoPort}. Ventana minimizada: restáurala para desconectar.",
+                          "Host activo");
             }
             else
             {
