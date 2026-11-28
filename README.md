@@ -106,9 +106,14 @@ RDESK‑Util is distributed under the **MIT License**. See [LICENSE.txt](LICENSE
 
 ---
 
-Project Status
----
+## Project Status
 
-RDESK‑Util is under active development and intended for homelabs and local
-networks. The GUI, the native capture/input bridge and the LAN protocol are
-functional; use it only on networks you trust.
+RDESK‑Util is a **newly created tool**. Version 1 is a **proof of concept**: it
+demonstrates real LAN remote control on Linux/Wayland (screen capture through
+the desktop portal and PipeWire, input injection through libei, and a simple
+GUI in the style of the other `-Util` applications). It is intended for
+homelabs and trusted local networks — there is no encryption yet.
+
+The goal is to keep improving it; it may become a more professional tool in the
+future as the protocol, packaging and user experience mature. Feedback and
+issues are welcome at <https://github.com/mijocecr/rdesk-util>.
