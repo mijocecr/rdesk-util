@@ -206,7 +206,7 @@ public sealed class RdeskHost : IDisposable
     {
         if (data.Length < 18 + RdeskProtocol.TokenBytes)
         {
-            RejectHandshake(stream, "Hello demasiado corto.");
+            RejectHandshake(stream, "Hello demasiado corto.", RdeskRejectReason.BadHello);
             return;
         }
 
@@ -214,7 +214,8 @@ public sealed class RdeskHost : IDisposable
         byte ver = data[4];
         if (magic != RdeskProtocol.Magic || ver != RdeskProtocol.Version)
         {
-            RejectHandshake(stream, $"Handshake rechazado (magic=0x{magic:X8}, ver={ver}).");
+            RejectHandshake(stream, $"Handshake rechazado (magic=0x{magic:X8}, ver={ver}).",
+                            RdeskRejectReason.VersionMismatch);
             return;
         }
 
@@ -222,7 +223,8 @@ public sealed class RdeskHost : IDisposable
         string clientToken = RdeskInputCodec.ReadToken(data[18..(18 + RdeskProtocol.TokenBytes)]);
         if (!string.Equals(clientToken, _token, StringComparison.Ordinal))
         {
-            RejectHandshake(stream, "Handshake rechazado: token incorrecto.");
+            RejectHandshake(stream, "Handshake rechazado: token incorrecto.",
+                            RdeskRejectReason.TokenMismatch);
             return;
         }
 
@@ -382,10 +384,16 @@ public sealed class RdeskHost : IDisposable
         EmitLog(msg);
     }
 
-    // Rechazo: cerrar TCP para que el cliente no quede esperando el Hello.
-    private void RejectHandshake(NetworkStream stream, string reason)
+    // Rechazo: enviar el motivo y cerrar TCP para que el cliente no espere el Hello.
+    private void RejectHandshake(NetworkStream stream, string reason, RdeskRejectReason code)
     {
-        EmitLog(reason);
+        EmitLog($"{reason} (code=0x{(byte)code:X2})");
+        try
+        {
+            stream.WriteByte((byte)code);
+            stream.Flush();
+        }
+        catch { }
         try { stream.Dispose(); } catch { }
     }
 

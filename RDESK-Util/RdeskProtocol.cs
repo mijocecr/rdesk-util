@@ -33,6 +33,15 @@ internal enum RdeskMessageType : byte
     Key = 6
 }
 
+// El host envia un byte con el motivo antes de cerrar TCP en el handshake.
+// No cambia el formato del Hello, asi que sigue siendo compatible con v2.
+internal enum RdeskRejectReason : byte
+{
+    TokenMismatch = 0xF1,
+    BadHello = 0xF2,
+    VersionMismatch = 0xF3
+}
+
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
 internal struct RdeskVideoChunkHeader
 {

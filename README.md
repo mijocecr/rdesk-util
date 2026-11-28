@@ -59,9 +59,10 @@ The host requires Wayland, the desktop portal, PipeWire and `libei.so.1` /
 ./RDESK-Util --inject-input           # client sends synthetic input (testing)
 ```
 
-Host and client must use the same token (default `rdesk`). Video is JPEG at
-quality 80; `--fps` accepts 1–60 (default 24). There is no encryption: use a
-trusted LAN.
+Host and client must use the same token (default `rdesk`). If they differ, the
+client now reports `Token incorrecto en el host ...` and the host logs the
+rejection code `0xF1`. Video is JPEG at quality 80; `--fps` accepts 1–60
+(default 24). There is no encryption: use a trusted LAN.
 
 ---
 

@@ -106,7 +106,24 @@ public sealed class RdeskClient : IDisposable
 
         byte[] lenBuf = new byte[4];
         if (!await ReadExactAsync(stream, lenBuf, ct).ConfigureAwait(false))
-            throw new InvalidOperationException("El host cerró la conexión durante el handshake.");
+        {
+            // Los hosts nuevos envian un byte con el motivo antes de cerrar.
+            // ReadExactAsync deja ese primer byte en lenBuf[0] aunque falten los demas.
+            switch ((RdeskRejectReason)lenBuf[0])
+            {
+                case RdeskRejectReason.TokenMismatch:
+                    throw new InvalidOperationException(
+                        $"Token incorrecto en el host {_host}. Ajusta el token en el equipo controlado y reinicia el host.");
+                case RdeskRejectReason.VersionMismatch:
+                    throw new InvalidOperationException(
+                        $"Versión de protocolo incompatible con el host {_host}.");
+                case RdeskRejectReason.BadHello:
+                    throw new InvalidOperationException(
+                        $"El host {_host} rechazó el Hello (formato inválido).");
+                default:
+                    throw new InvalidOperationException("El host cerró la conexión durante el handshake.");
+            }
+        }
 
         uint msgLen = BinaryPrimitives.ReadUInt32LittleEndian(lenBuf);
         if (msgLen < 19 + RdeskProtocol.TokenBytes || msgLen > 4096)
