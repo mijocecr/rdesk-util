@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:RDESK_Util"
         x:Class="RDESK_Util.MainWindow"
         Title="rdesk-util"
         Width="1120"
@@ -24,14 +25,6 @@
                     <TextBlock Text="Control remoto sobre Wayland / EIS"
                                Classes="Subtitle" />
                 </StackPanel>
-                <Border Grid.Column="1"
-                        Classes="StatePill"
-                        VerticalAlignment="Center">
-                    <TextBlock x:Name="ConnectionStateText"
-                               Text="Sin conexión"
-                               FontSize="13"
-                               Foreground="{DynamicResource RdeskTextDim}" />
-                </Border>
             </Grid>
         </Border>
 
@@ -86,7 +79,10 @@
             <TextBlock x:Name="StatusBarText"
                        Text="Listo."
                        FontSize="12"
-                       Foreground="{DynamicResource RdeskTextDim}" />
+                       Foreground="{DynamicResource RdeskTextDim}"
+                       TextWrapping="Wrap"
+                       Cursor="Hand"
+                       PointerPressed="OnStatusBarClicked" />
         </Border>
 
         <!-- CONTENIDO -->
@@ -104,11 +100,6 @@
                                 <TextBlock Text="Modo"
                                            Classes="SectionTitle" />
                                 <StackPanel Spacing="6">
-                                    <RadioButton x:Name="ModeLocalRadio"
-                                                 Content="Local (prueba)"
-                                                 GroupName="RdeskMode"
-                                                 IsChecked="True"
-                                                 Click="OnModeChanged" />
                                     <RadioButton x:Name="ModeHostRadio"
                                                  Content="Host (equipo controlado)"
                                                  GroupName="RdeskMode"
@@ -116,6 +107,7 @@
                                     <RadioButton x:Name="ModeClientRadio"
                                                  Content="Cliente (este equipo controla)"
                                                  GroupName="RdeskMode"
+                                                 IsChecked="True"
                                                  Click="OnModeChanged" />
                                 </StackPanel>
 
@@ -129,32 +121,57 @@
 
                         <Border Classes="Card" Margin="0,16,0,0">
                             <DockPanel>
-                                <Grid DockPanel.Dock="Top"
-                                      ColumnDefinitions="*,Auto,Auto"
-                                      Margin="0,0,0,10">
-                                    <TextBlock Text="Conexiones rápidas"
-                                               Classes="SectionTitle"
-                                               VerticalAlignment="Center" />
-                                    <Button Grid.Column="1"
-                                            x:Name="ConnectRecentButton"
-                                            Content="Conectar"
-                                            Margin="0,0,8,0"
-                                            Click="OnConnectRecentClick" />
-                                    <Button Grid.Column="2"
-                                            x:Name="RemoveRecentButton"
-                                            Content="Quitar"
-                                            Click="OnRemoveRecentClick" />
-                                </Grid>
+                                <TextBlock DockPanel.Dock="Top"
+                                           Text="Conexiones rápidas"
+                                           Classes="SectionTitle"
+                                           Margin="0,0,0,10" />
 
                                 <TextBlock x:Name="RecentEmptyText"
                                            DockPanel.Dock="Top"
                                            Classes="Subtitle"
                                            Text="Aún no hay destinos. Conéctate a un host y aparecerán aquí."
+                                           TextWrapping="Wrap"
                                            Margin="0,8,0,0" />
 
                                 <ListBox x:Name="RecentListBox"
                                          Margin="0,8,0,0"
-                                         DoubleTapped="OnRecentDoubleTapped" />
+                                         DoubleTapped="OnRecentDoubleTapped">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate DataType="local:RecentConnectionView">
+                                            <Border Classes="RecentCard" Margin="0,0,0,8" Padding="10">
+                                                <Grid ColumnDefinitions="*,Auto,Auto"
+                                                      RowDefinitions="Auto,Auto,Auto"
+                                                      ColumnSpacing="8"
+                                                      RowSpacing="2">
+                                                    <TextBlock Grid.Row="0" Grid.Column="0"
+                                                               Text="{Binding Host}"
+                                                               FontWeight="SemiBold"
+                                                               TextWrapping="Wrap" />
+                                                    <TextBlock Grid.Row="1" Grid.Column="0"
+                                                               Text="{Binding Token}"
+                                                               Classes="Subtitle"
+                                                               TextWrapping="Wrap" />
+                                                    <TextBlock Grid.Row="2" Grid.Column="0"
+                                                               Text="{Binding StatusText}"
+                                                               Classes="Subtitle"
+                                                               TextWrapping="Wrap" />
+
+                                                    <Button Grid.Row="0" Grid.RowSpan="3" Grid.Column="1"
+                                                            Content="{Binding ActionText}"
+                                                            Classes="Accent"
+                                                            MinWidth="100"
+                                                            VerticalAlignment="Center"
+                                                            Click="OnRecentActionClick" />
+                                                    <Button Grid.Row="0" Grid.RowSpan="3" Grid.Column="2"
+                                                            Content="Quitar"
+                                                            MinWidth="70"
+                                                            VerticalAlignment="Center"
+                                                            Click="OnRemoveRecentClick" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
                             </DockPanel>
                         </Border>
 
@@ -176,6 +193,8 @@
                                        Text="Sin captura. Elige un modo y pulsa Conectar."
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       Margin="16"
                                        Foreground="#AAAAAA" />
                         </Grid>
                     </Border>

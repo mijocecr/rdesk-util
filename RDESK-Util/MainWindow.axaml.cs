@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private bool _autoCapture = true;
     private bool _localPreviewActive;
     private bool _minimizedByHost;
+    private string? _connectedHost;
 
     public void DisableAutoCapture() => _autoCapture = false;
 
@@ -72,7 +73,10 @@ public partial class MainWindow : Window
 
     private void InitializeUi()
     {
-        ModeLocalRadio.IsChecked = RunMode == RdeskRunMode.Local;
+        // El modo Local es solo para pruebas internas/CLI: no se muestra al usuario.
+        if (RunMode == RdeskRunMode.Local)
+            RunMode = RdeskRunMode.Client;
+
         ModeHostRadio.IsChecked = RunMode == RdeskRunMode.Host;
         ModeClientRadio.IsChecked = RunMode == RdeskRunMode.Client;
         TokenTextBox.Text = Token;
@@ -123,7 +127,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        RunMode = ModeHostRadio.IsChecked == true ? RdeskRunMode.Host : RdeskRunMode.Local;
+        RunMode = ModeHostRadio.IsChecked == true ? RdeskRunMode.Host : RdeskRunMode.Client;
         RemoteHost = null;
         Token = TokenTextBox.Text?.Trim() ?? "rdesk";
         StopAll();
@@ -132,45 +136,71 @@ public partial class MainWindow : Window
 
     private void OnStopClick(object? sender, RoutedEventArgs e) => StopAll();
 
+    private void OnRecentActionClick(object? sender, RoutedEventArgs e)
+    {
+        RecentConnectionView? view = (sender as Button)?.DataContext as RecentConnectionView
+                                     ?? RecentListBox.SelectedItem as RecentConnectionView;
+        if (view != null)
+            ApplyRecent(view, sender, e);
+    }
+
     private void OnConnectRecentClick(object? sender, RoutedEventArgs e)
     {
-        if (RecentListBox.SelectedItem is not RecentConnection item) return;
-
-        HostIpTextBox.Text = item.Host;
-        TokenTextBox.Text = item.Token;
-        ModeClientRadio.IsChecked = true;
-        UpdateModeUi();
-        OnStartClick(sender, e);
+        if (RecentListBox.SelectedItem is RecentConnectionView view)
+            ApplyRecent(view, sender, e);
     }
 
     private void OnRecentDoubleTapped(object? sender, RoutedEventArgs e)
         => OnConnectRecentClick(sender, e);
 
+    private void ApplyRecent(RecentConnectionView view, object? sender, RoutedEventArgs e)
+    {
+        if (view.IsActive)
+        {
+            StopAll();
+            SetStatus($"Desconectado de {view.Host}.", "Sin conexión");
+            return;
+        }
+
+        HostIpTextBox.Text = view.Host;
+        TokenTextBox.Text = view.Token;
+        ModeClientRadio.IsChecked = true;
+        UpdateModeUi();
+        OnStartClick(sender, e);
+    }
+
     private void OnRemoveRecentClick(object? sender, RoutedEventArgs e)
     {
-        if (RecentListBox.SelectedItem is not RecentConnection item) return;
-        RefreshRecentList(RecentConnections.Remove(item));
-        SetStatus($"Destino {item.Host} eliminado.", "Sin conexión");
+        RecentConnectionView? view = (sender as Button)?.DataContext as RecentConnectionView
+                                     ?? RecentListBox.SelectedItem as RecentConnectionView;
+        if (view == null) return;
+
+        if (view.IsActive) StopAll();
+        RefreshRecentList(RecentConnections.Remove(view.Connection));
+        SetStatus($"Destino {view.Host} eliminado.", "Sin conexión");
     }
 
     private void RefreshRecentList(List<RecentConnection> items)
     {
         RecentListBox.Items.Clear();
         foreach (RecentConnection item in items)
-            RecentListBox.Items.Add(item);
+        {
+            bool active = !string.IsNullOrWhiteSpace(_connectedHost) &&
+                          string.Equals(_connectedHost, item.Host, StringComparison.OrdinalIgnoreCase);
+            RecentListBox.Items.Add(new RecentConnectionView(item, active));
+        }
         RecentEmptyText.IsVisible = items.Count == 0;
     }
+
+    private void OnStatusBarClicked(object? sender, PointerPressedEventArgs e)
+        => StatusBarText.Text = "Cerratonix  |  https://github.com/mijocecr";
 
     private void SetStatus(string message, string? state = null, bool error = false)
     {
         StatusBarText.Text = message;
         StatusText.Text = message;
-        ConnectionStateText.Text = state ?? "";
-        ConnectionStateText.Foreground = error
-            ? RdeskErrorBrush
-            : state is "Conectado" or "Host activo"
-                ? RdeskOkBrush
-                : RdeskDimBrush;
+        _ = state;
+        _ = error;
     }
 
     private static Avalonia.Media.IBrush RdeskOkBrush =>
@@ -219,6 +249,7 @@ public partial class MainWindow : Window
         _session = null;
         _sessionStarted = false;
         _clientStarted = false;
+        _connectedHost = null;
         _lastPointer = null;
         _leftDown = _rightDown = _middleDown = false;
 
@@ -227,6 +258,9 @@ public partial class MainWindow : Window
         StartButton.IsEnabled = true;
         StopButton.IsEnabled = false;
         Title = "rdesk-util";
+
+        if (!Design.IsDesignMode && RecentListBox != null)
+            RefreshRecentList(RecentConnections.Load());
 
         SetStatus("Detenido.", "Sin conexión");
     }
@@ -472,8 +506,8 @@ public partial class MainWindow : Window
             _client.FrameRendered += OnRemoteFrameRendered;
             await _client.ConnectAsync();
 
+            _connectedHost = RemoteHost;
             RefreshRecentList(RecentConnections.AddOrUpdate(RemoteHost, Token));
-            Title = $"rdesk-util - {RemoteHost}";
             SetStatus($"Conectado a {RemoteHost}.", "Conectado");
             MainTabs.SelectedIndex = 0;
 
@@ -484,7 +518,6 @@ public partial class MainWindow : Window
         {
             AppendLog($"[Client] Error: {ex.Message}");
             SetStatus($"Error de conexión: {ex.Message}", "Error", true);
-            Title = "rdesk-util - error de conexión";
             StartButton.IsEnabled = true;
             StopButton.IsEnabled = false;
         }
@@ -513,4 +546,23 @@ public partial class MainWindow : Window
         StatusText.IsVisible = false;
         ScreenView.InvalidateVisual();
     }
+}
+
+// Tarjeta de conexion rapida: estado y accion segun el destino activo.
+internal sealed class RecentConnectionView
+{
+    public RecentConnectionView(RecentConnection connection, bool isActive)
+    {
+        Connection = connection;
+        IsActive = isActive;
+    }
+
+    public RecentConnection Connection { get; }
+    public bool IsActive { get; }
+    public string Host => Connection.Host;
+    public string Token => Connection.Token;
+    public string StatusText => IsActive
+        ? "Conectado ahora"
+        : $"Última conexión: {Connection.LastUsed:dd/MM HH:mm}";
+    public string ActionText => IsActive ? "Desconectar" : "Conectar";
 }
