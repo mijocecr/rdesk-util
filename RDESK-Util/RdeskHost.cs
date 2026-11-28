@@ -245,11 +245,18 @@ public sealed class RdeskHost : IDisposable
             h = _lastHeight;
         }
 
-        // El Hello puede llegar antes del primer frame renderizado.
+        // El Hello puede llegar antes del primer frame renderizado. Guardar las
+        // dimensiones aqui evita descartar la entrada inicial (por ejemplo el
+        // movimiento de 1 px que envia el cliente al conectar).
         if (w == 0 || h == 0)
         {
             w = (uint)_session.FrameWidth;
             h = (uint)_session.FrameHeight;
+            lock (_stateLock)
+            {
+                _lastWidth = w;
+                _lastHeight = h;
+            }
         }
 
         byte[] helloBuf = ArrayPool<byte>.Shared.Rent(64);

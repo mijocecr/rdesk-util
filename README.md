@@ -25,7 +25,8 @@ The application follows the same visual pattern as the other `-Util` projects
 (Fluent theme plus `Styles/*Colors.axaml` and `Styles/*Styles.axaml`):
 
 - **Header**: centered *Administración de equipos en red* (the OS window title
-  stays `rdesk-util`).
+  stays `rdesk-util`). The top-right corner shows this machine's hostname and
+  LAN IP.
 - **Connection bar** (always visible, on every tab): host/IP field spanning the
   full row (enabled only in client mode), shared token, and a single dynamic
   button: blue *Conectar* when idle, red *Desconectar* when active.
@@ -41,7 +42,10 @@ The application follows the same visual pattern as the other `-Util` projects
   The shortcut is captured in the tunnel phase, so it works even when a button
   or text field has the focus.
   Key events are only sent while this tab is active (or in fullscreen) and no
-  text field has focus.
+  text field has focus. Clicking the video gives it keyboard focus, so typing
+  works again after using a text field; focus also follows Alt+Enter. On
+  connect the client sends a 1-pixel absolute pointer nudge so input is ready
+  immediately.
 - **Registro**: host/client log (last 200 lines).
 - Starting the host or connecting to one shows the same reference-counted
   loading dialog used by the other `-Util` apps (indeterminate progress bar).

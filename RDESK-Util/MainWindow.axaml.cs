@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -89,11 +91,51 @@ public partial class MainWindow : Window
         ModeClientRadio.IsChecked = RunMode == RdeskRunMode.Client;
         TokenTextBox.Text = Token;
         HostIpTextBox.Text = RemoteHost ?? "";
+        UpdateLocalMachineLabel();
 
         RefreshRecentList(RecentConnections.Load());
         UpdateModeUi();
 
         SetStatus("Listo. Selecciona un modo y pulsa Iniciar.", "Sin conexión");
+    }
+
+    private void UpdateLocalMachineLabel()
+    {
+        string name = GetLocalHostName();
+        string ip = GetLocalIPv4();
+        LocalMachineText.Text = string.IsNullOrWhiteSpace(ip) ? name : $"{name}\n{ip}";
+    }
+
+    private static string GetLocalHostName()
+    {
+        try { return Dns.GetHostName(); }
+        catch { return Environment.MachineName; }
+    }
+
+    private static string GetLocalIPv4()
+    {
+        // Connect() en UDP solo elige la ruta: no envia ningun paquete.
+        try
+        {
+            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            socket.Connect(new IPEndPoint(IPAddress.Parse("8.8.8.8"), 65535));
+            if (socket.LocalEndPoint is IPEndPoint ep && ep.Address != IPAddress.Any)
+                return ep.Address.ToString();
+        }
+        catch { }
+
+        try
+        {
+            foreach (IPAddress address in Dns.GetHostAddresses(Dns.GetHostName()))
+            {
+                if (address.AddressFamily == AddressFamily.InterNetwork &&
+                    !IPAddress.IsLoopback(address))
+                    return address.ToString();
+            }
+        }
+        catch { }
+
+        return "127.0.0.1";
     }
 
     private void UpdateModeUi()
@@ -107,7 +149,7 @@ public partial class MainWindow : Window
         UpdateActionButton();
 
         FormHintText.Text = isClient
-            ? "Conecta al host por TCP:47890 y recibe el vídeo por UDP:47891. El token debe coincidir."
+            ? "Conecta al host por TCP:47890 y recibe el vídeo por UDP:47891. El token debe coincidir. Haz clic en el vídeo para escribir en el equipo remoto."
             : isHost
                 ? "El host captura y envía vídeo, pero no muestra el espejo local: la ventana se minimiza al iniciar. Restáurala para desconectar."
                 : "El modo local captura y muestra la pantalla sin red. Útil para probar el efecto espejo y los eventos.";
@@ -368,7 +410,19 @@ public partial class MainWindow : Window
         _lastPointer = n;
     }
 
-    private void OnPointerPressed(object? sender, PointerPressedEventArgs e) => UpdateButtons(e);
+    private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        // La imagen no es un control de texto: al hacer clic debe recuperar el
+        // foco para que las teclas vuelvan a enviarse al equipo remoto.
+        OnScreenAreaPressed(sender, e);
+        UpdateButtons(e);
+    }
+
+    private void OnScreenAreaPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_fullscreen) FullscreenView.Focus();
+        else ScreenView.Focus();
+    }
 
     private void OnPointerReleased(object? sender, PointerReleasedEventArgs e) => UpdateButtons(e);
 
@@ -457,6 +511,33 @@ public partial class MainWindow : Window
         }
     }
 
+    private void SendInitialPointerNudge()
+    {
+        if (RunMode != RdeskRunMode.Client || _client == null) return;
+
+        WaylanCapabilities caps = (WaylanCapabilities)_client.RemoteCapabilities;
+        if (caps.HasFlag(WaylanCapabilities.PointerAbs))
+        {
+            // Dos eventos consecutive: centro y centro + 1 pixel. Así el
+            // dispositivo absoluto queda inicializado sin mover el puntero
+            // más que un píxel en el equipo controlado.
+            double w = _client.RemoteWidth > 0 ? _client.RemoteWidth : 1920;
+            double h = _client.RemoteHeight > 0 ? _client.RemoteHeight : 1080;
+            _client.SendPointerAbs(0.5, 0.5);
+            _client.SendPointerAbs(0.5 + 1.0 / w, 0.5 + 1.0 / h);
+        }
+        else if (caps.HasFlag(WaylanCapabilities.PointerRel))
+        {
+            _client.SendPointerRel(1, 0);
+        }
+        else
+        {
+            return;
+        }
+
+        AppendLog("[Client] Movimiento inicial de ratón enviado (1 px).");
+    }
+
     private void DispatchPointerRel(double dx, double dy)
     {
         if (RunMode == RdeskRunMode.Client)
@@ -503,6 +584,7 @@ public partial class MainWindow : Window
         FullscreenView.Source = ScreenView.Source;
         FullscreenOverlay.IsVisible = true;
         WindowState = WindowState.FullScreen;
+        FullscreenView.Focus();
     }
 
     private void ExitFullscreen()
@@ -511,6 +593,7 @@ public partial class MainWindow : Window
         FullscreenOverlay.IsVisible = false;
         FullscreenView.Source = null;
         WindowState = WindowState.Normal;
+        ScreenView.Focus();
     }
 
     private void SetFrame(WriteableBitmap bitmap)
@@ -607,6 +690,7 @@ public partial class MainWindow : Window
             _client.Log += AppendLog;
             _client.FrameRendered += OnRemoteFrameRendered;
             await _client.ConnectAsync();
+            SendInitialPointerNudge();
 
             _connectedHost = RemoteHost;
             RefreshRecentList(RecentConnections.AddOrUpdate(RemoteHost, Token));
@@ -646,13 +730,17 @@ public partial class MainWindow : Window
     {
         Dispatcher.UIThread.VerifyAccess();
 
-        if (_connectingLoading != null)
+        bool firstFrame = _connectingLoading != null;
+        if (firstFrame)
         {
             FinishConnectingLoading();
-            SetStatus($"Conectado a {_connectedHost}.", "Conectado");
+            SetStatus($"Conectado a {_connectedHost}. Haz clic en la pantalla para escribir.", "Conectado");
         }
 
         SetFrame(bitmap);
+
+        if (firstFrame && RunMode == RdeskRunMode.Client)
+            ScreenView.Focus();
     }
 }
 

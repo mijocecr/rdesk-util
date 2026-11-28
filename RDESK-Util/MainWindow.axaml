@@ -20,16 +20,33 @@
                 DockPanel.Dock="Top"
                 Classes="StatusBar"
                 BorderThickness="0,0,0,1">
-            <StackPanel HorizontalAlignment="Center">
-                <TextBlock Text="Administración de equipos en red"
-                           FontSize="20"
-                           FontWeight="Bold"
-                           TextAlignment="Center"
-                           TextWrapping="Wrap" />
-                <TextBlock Text="Control remoto sobre Wayland / EIS"
-                           Classes="Subtitle"
-                           TextAlignment="Center" />
-            </StackPanel>
+            <!-- Las columnas laterales iguales mantienen el titulo centrado. -->
+            <Grid ColumnDefinitions="*,Auto,*" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" HorizontalAlignment="Center">
+                    <TextBlock Text="Administración de equipos en red"
+                               FontSize="20"
+                               FontWeight="Bold"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="Control remoto sobre Wayland / EIS"
+                               Classes="Subtitle"
+                               TextAlignment="Center" />
+                </StackPanel>
+                <StackPanel Grid.Column="2"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Margin="12,0,0,0">
+                    <TextBlock Text="Este equipo"
+                               Classes="Subtitle"
+                               TextAlignment="Right" />
+                    <TextBlock x:Name="LocalMachineText"
+                               Text="detectando..."
+                               Classes="Subtitle"
+                               TextAlignment="Right"
+                               TextWrapping="Wrap"
+                               ToolTip.Tip="Nombre e IP de este equipo en la LAN" />
+                </StackPanel>
+            </Grid>
         </Border>
 
         <!-- BARRA DE CONEXION (visible en todas las pestañas) -->
@@ -166,9 +183,10 @@
                             Classes="Card"
                             Padding="0"
                             Margin="16,0,0,0">
-                        <Grid Background="Black">
+                        <Grid Background="Black" PointerPressed="OnScreenAreaPressed">
                             <Image x:Name="ScreenView"
                                    Stretch="Uniform"
+                                   Focusable="True"
                                    PointerMoved="OnPointerMoved"
                                    PointerPressed="OnPointerPressed"
                                    PointerReleased="OnPointerReleased"
@@ -208,9 +226,11 @@
         <!-- VISUALIZACION A PANTALLA COMPLETA -->
         <Grid x:Name="FullscreenOverlay"
               Background="Black"
-              IsVisible="False">
+              IsVisible="False"
+              PointerPressed="OnScreenAreaPressed">
             <Image x:Name="FullscreenView"
                    Stretch="Uniform"
+                   Focusable="True"
                    PointerMoved="OnPointerMoved"
                    PointerPressed="OnPointerPressed"
                    PointerReleased="OnPointerReleased"
