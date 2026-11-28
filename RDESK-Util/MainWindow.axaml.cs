@@ -1,0 +1,493 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Threading;
+
+namespace RDESK_Util;
+
+public partial class MainWindow : Window
+{
+    private WaylanSession? _session;
+    private RdeskHost? _host;
+    private RdeskClient? _client;
+
+    private bool _sessionStarted;
+    private bool _clientStarted;
+    private bool _autoCapture = true;
+
+    public void DisableAutoCapture() => _autoCapture = false;
+
+    public bool ShowPreview { get; init; } = true;
+    public bool MaskSelf { get; init; } = true;
+    internal bool AutoStartOnOpen { get; init; }
+    internal RdeskRunMode RunMode { get; set; } = RdeskRunMode.Local;
+    internal string? RemoteHost { get; set; }
+    internal int ControlPort { get; set; } = RdeskProtocol.DefaultControlPort;
+    internal int VideoPort { get; set; } = RdeskProtocol.DefaultVideoPort;
+    internal string Token { get; set; } = "rdesk";
+    internal int MaxFps { get; set; } = 24;
+
+    private (double x, double y)? _lastPointer;
+    private bool _leftDown;
+    private bool _rightDown;
+    private bool _middleDown;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        if (!Design.IsDesignMode)
+        {
+            InitializeUi();
+
+            // Los modos por CLI arrancan solos; el modo local espera a la GUI.
+            Opened += async (_, _) =>
+            {
+                if (!AutoStartOnOpen) return;
+
+                if (RunMode == RdeskRunMode.Client)
+                    await StartClientAsync();
+                else if (_autoCapture)
+                    StartCapture();
+            };
+
+            PositionChanged += (_, _) => UpdateExcludedRect();
+            Resized += (_, _) => UpdateExcludedRect();
+        }
+
+        Closed += (_, _) => StopAll();
+    }
+
+    // ---------- GUI ----------
+
+    private void InitializeUi()
+    {
+        ModeLocalRadio.IsChecked = RunMode == RdeskRunMode.Local;
+        ModeHostRadio.IsChecked = RunMode == RdeskRunMode.Host;
+        ModeClientRadio.IsChecked = RunMode == RdeskRunMode.Client;
+        TokenTextBox.Text = Token;
+        HostIpTextBox.Text = RemoteHost ?? "";
+
+        RefreshRecentList(RecentConnections.Load());
+        UpdateModeUi();
+
+        SetStatus("Listo. Selecciona un modo y pulsa Iniciar.", "Sin conexión");
+    }
+
+    private void UpdateModeUi()
+    {
+        bool isClient = ModeClientRadio.IsChecked == true;
+        bool isHost = ModeHostRadio.IsChecked == true;
+
+        HostIpTextBox.IsEnabled = isClient;
+        StartButton.Content = isClient ? "Conectar" : isHost ? "Iniciar host" : "Iniciar captura";
+
+        FormHintText.Text = isClient
+            ? "Conecta al host por TCP:47890 y recibe el vídeo por UDP:47891. El token debe coincidir."
+            : isHost
+                ? "El host captura la pantalla, envía vídeo y recibe mouse/teclado. Necesita Wayland + portal + PipeWire/libei."
+                : "El modo local captura y muestra la pantalla sin red. Útil para probar el efecto espejo y los eventos.";
+    }
+
+    private void OnModeChanged(object? sender, RoutedEventArgs e) => UpdateModeUi();
+
+    private void OnStartClick(object? sender, RoutedEventArgs e)
+    {
+        if (ModeClientRadio.IsChecked == true)
+        {
+            string host = HostIpTextBox.Text?.Trim() ?? "";
+            if (string.IsNullOrWhiteSpace(host))
+            {
+                SetStatus("Escribe la IP del host antes de conectar.", "Error", true);
+                return;
+            }
+
+            RunMode = RdeskRunMode.Client;
+            RemoteHost = host;
+            Token = TokenTextBox.Text?.Trim() ?? "rdesk";
+            StopAll();
+            _ = StartClientAsync();
+            return;
+        }
+
+        RunMode = ModeHostRadio.IsChecked == true ? RdeskRunMode.Host : RdeskRunMode.Local;
+        RemoteHost = null;
+        Token = TokenTextBox.Text?.Trim() ?? "rdesk";
+        StopAll();
+        StartCapture();
+    }
+
+    private void OnStopClick(object? sender, RoutedEventArgs e) => StopAll();
+
+    private void OnConnectRecentClick(object? sender, RoutedEventArgs e)
+    {
+        if (RecentListBox.SelectedItem is not RecentConnection item) return;
+
+        HostIpTextBox.Text = item.Host;
+        TokenTextBox.Text = item.Token;
+        ModeClientRadio.IsChecked = true;
+        UpdateModeUi();
+        OnStartClick(sender, e);
+    }
+
+    private void OnRecentDoubleTapped(object? sender, RoutedEventArgs e)
+        => OnConnectRecentClick(sender, e);
+
+    private void OnRemoveRecentClick(object? sender, RoutedEventArgs e)
+    {
+        if (RecentListBox.SelectedItem is not RecentConnection item) return;
+        RefreshRecentList(RecentConnections.Remove(item));
+        SetStatus($"Destino {item.Host} eliminado.", "Sin conexión");
+    }
+
+    private void RefreshRecentList(List<RecentConnection> items)
+    {
+        RecentListBox.Items.Clear();
+        foreach (RecentConnection item in items)
+            RecentListBox.Items.Add(item);
+        RecentEmptyText.IsVisible = items.Count == 0;
+    }
+
+    private void SetStatus(string message, string? state = null, bool error = false)
+    {
+        StatusBarText.Text = message;
+        StatusText.Text = message;
+        ConnectionStateText.Text = state ?? "";
+        ConnectionStateText.Foreground = error
+            ? RdeskErrorBrush
+            : state is "Conectado" or "Host activo"
+                ? RdeskOkBrush
+                : RdeskDimBrush;
+    }
+
+    private static Avalonia.Media.IBrush RdeskOkBrush =>
+        (Avalonia.Media.IBrush)Application.Current!.FindResource("RdeskGreen")!;
+
+    private static Avalonia.Media.IBrush RdeskErrorBrush =>
+        (Avalonia.Media.IBrush)Application.Current!.FindResource("RdeskRed")!;
+
+    private static Avalonia.Media.IBrush RdeskDimBrush =>
+        (Avalonia.Media.IBrush)Application.Current!.FindResource("RdeskTextDim")!;
+
+    private void AppendLog(string msg)
+    {
+        Debug.WriteLine(msg);
+        Console.WriteLine(msg);
+
+        if (Dispatcher.UIThread.CheckAccess())
+            AddLogLine(msg);
+        else
+            Dispatcher.UIThread.Post(() => AddLogLine(msg));
+    }
+
+    private void AddLogLine(string msg)
+    {
+        if (LogList == null) return;
+        LogList.Items.Add(msg);
+        while (LogList.Items.Count > 200)
+            LogList.Items.RemoveAt(0);
+    }
+
+    private void StopAll()
+    {
+        try { _host?.Dispose(); } catch { }
+        try { _client?.Dispose(); } catch { }
+        try { _session?.Dispose(); } catch { }
+
+        _host = null;
+        _client = null;
+        _session = null;
+        _sessionStarted = false;
+        _clientStarted = false;
+        _lastPointer = null;
+        _leftDown = _rightDown = _middleDown = false;
+
+        ScreenView.Source = null;
+        StatusText.IsVisible = true;
+        StartButton.IsEnabled = true;
+        StopButton.IsEnabled = false;
+        Title = "rdesk-util";
+
+        SetStatus("Detenido.", "Sin conexión");
+    }
+
+    // ---------- Captura / red ----------
+
+    private int EffectiveFrameWidth => RunMode == RdeskRunMode.Client
+        ? (int)(_client?.RemoteWidth ?? 0)
+        : (_session?.FrameWidth ?? 0);
+
+    private int EffectiveFrameHeight => RunMode == RdeskRunMode.Client
+        ? (int)(_client?.RemoteHeight ?? 0)
+        : (_session?.FrameHeight ?? 0);
+
+    private WaylanCapabilities EffectiveCapabilities => RunMode == RdeskRunMode.Client
+        ? (WaylanCapabilities)(_client?.RemoteCapabilities ?? 0)
+        : (WaylanCapabilities)(_session?.Capabilities ?? 0);
+
+    private void UpdateExcludedRect()
+    {
+        if (RunMode == RdeskRunMode.Client || _session == null || Design.IsDesignMode || !MaskSelf || !ShowPreview)
+            return;
+
+        Screen? screen = Screens.ScreenFromWindow(this);
+        double scale = screen?.Scaling ?? 1.0;
+        PixelRect screenBounds = screen?.Bounds ?? default;
+        PixelPoint pos = Position;
+
+        const double marginDip = 14;
+        double margin = marginDip * scale;
+        double x = (pos.X - screenBounds.X) - margin;
+        double y = (pos.Y - screenBounds.Y) - margin;
+        Size frameSize = FrameSize ?? ClientSize;
+        double width = (frameSize.Width * scale) + margin * 2;
+        double height = (frameSize.Height * scale) + margin * 2;
+
+        _session.ExcludedRect = new Rect(x, y, width, height);
+    }
+
+    private (double x, double y)? ToNormalized(PointerEventArgs e)
+    {
+        int fw = EffectiveFrameWidth;
+        int fh = EffectiveFrameHeight;
+        if (fw <= 0 || fh <= 0)
+            return null;
+
+        Point p = e.GetPosition(ScreenView);
+        double viewW = ScreenView.Bounds.Width;
+        double viewH = ScreenView.Bounds.Height;
+        if (viewW <= 0 || viewH <= 0) return null;
+
+        double scale = Math.Min(viewW / fw, viewH / fh);
+        double drawnW = fw * scale;
+        double drawnH = fh * scale;
+        double offX = (viewW - drawnW) / 2;
+        double offY = (viewH - drawnH) / 2;
+
+        double x = (p.X - offX) / drawnW;
+        double y = (p.Y - offY) / drawnH;
+        return (x >= 0 && x <= 1 && y >= 0 && y <= 1) ? (x, y) : null;
+    }
+
+    private void OnPointerMoved(object? sender, PointerEventArgs e)
+    {
+        (double x, double y)? n = ToNormalized(e);
+        if (n == null) return;
+
+        WaylanCapabilities caps = EffectiveCapabilities;
+        if (caps.HasFlag(WaylanCapabilities.PointerAbs))
+        {
+            DispatchPointerAbs(n.Value.x, n.Value.y);
+        }
+        else if (caps.HasFlag(WaylanCapabilities.PointerRel) && _lastPointer is { } prev)
+        {
+            double dx = (n.Value.x - prev.x) * EffectiveFrameWidth;
+            double dy = (n.Value.y - prev.y) * EffectiveFrameHeight;
+            DispatchPointerRel(dx, dy);
+        }
+        _lastPointer = n;
+    }
+
+    private void OnPointerPressed(object? sender, PointerPressedEventArgs e) => UpdateButtons(e);
+
+    private void OnPointerReleased(object? sender, PointerReleasedEventArgs e) => UpdateButtons(e);
+
+    private void UpdateButtons(PointerEventArgs e)
+    {
+        PointerPointProperties props = e.GetCurrentPoint(ScreenView).Properties;
+        SendIfChanged(ref _leftDown, props.IsLeftButtonPressed, 0x110);
+        SendIfChanged(ref _rightDown, props.IsRightButtonPressed, 0x111);
+        SendIfChanged(ref _middleDown, props.IsMiddleButtonPressed, 0x112);
+    }
+
+    private void SendIfChanged(ref bool field, bool now, uint code)
+    {
+        if (field == now) return;
+        field = now;
+        DispatchButton(code, now);
+    }
+
+    private void OnPointerWheel(object? sender, PointerWheelEventArgs e)
+        => DispatchScrollDiscrete((int)(e.Delta.X * 120), (int)(e.Delta.Y * 120));
+
+    private void OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        // No reenviar teclas mientras se escribe en el formulario.
+        if (e.Source is TextBox || e.Source is Button || MainTabs.SelectedIndex != 1) return;
+
+        uint code = InputMap.ToEvdev(e.Key);
+        if (code != 0) DispatchKey(code, true);
+    }
+
+    private void OnKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (e.Source is TextBox || e.Source is Button || MainTabs.SelectedIndex != 1) return;
+
+        uint code = InputMap.ToEvdev(e.Key);
+        if (code != 0) DispatchKey(code, false);
+    }
+
+    private void DispatchPointerAbs(double normX, double normY)
+    {
+        if (RunMode == RdeskRunMode.Client)
+        {
+            _client?.SendPointerAbs(normX, normY);
+        }
+        else if (_session != null)
+        {
+            // libei espera pixeles logicos dentro de la region, no [0,1].
+            _session.SendPointerAbs(
+                Math.Clamp(normX, 0.0, 1.0) * EffectiveFrameWidth,
+                Math.Clamp(normY, 0.0, 1.0) * EffectiveFrameHeight);
+        }
+    }
+
+    private void DispatchPointerRel(double dx, double dy)
+    {
+        if (RunMode == RdeskRunMode.Client)
+            _client?.SendPointerRel(dx, dy);
+        else
+            _session?.SendPointerRel(dx, dy);
+    }
+
+    private void DispatchButton(uint code, bool pressed)
+    {
+        if (RunMode == RdeskRunMode.Client)
+            _client?.SendButton(code, pressed);
+        else
+            _session?.SendButton(code, pressed);
+    }
+
+    private void DispatchScrollDiscrete(int stepX, int stepY)
+    {
+        if (RunMode == RdeskRunMode.Client)
+            _client?.SendScrollDiscrete(stepX, stepY);
+        else
+            _session?.SendScrollDiscrete(stepX, stepY);
+    }
+
+    private void DispatchKey(uint code, bool pressed)
+    {
+        if (RunMode == RdeskRunMode.Client)
+            _client?.SendKey(code, pressed);
+        else
+            _session?.SendKey(code, pressed);
+    }
+
+    public void StartCapture()
+    {
+        if (Design.IsDesignMode || _sessionStarted || RunMode == RdeskRunMode.Client) return;
+        _sessionStarted = true;
+
+        try
+        {
+            bool needFrames = ShowPreview || RunMode == RdeskRunMode.Host;
+            _session = new WaylanSession { RenderFrames = needFrames };
+            _session.FrameRendered += bitmap =>
+            {
+                Dispatcher.UIThread.VerifyAccess();
+                if (ShowPreview)
+                {
+                    ScreenView.Source = bitmap;
+                    StatusText.IsVisible = false;
+                    ScreenView.InvalidateVisual();
+                }
+            };
+            _session.Start();
+
+            if (RunMode == RdeskRunMode.Host)
+            {
+                _host = new RdeskHost(_session, ControlPort, VideoPort, Token, MaxFps);
+                _host.Log += AppendLog;
+                _host.Start();
+
+                SetStatus($"Host activo en TCP:{ControlPort} / UDP:{VideoPort}", "Host activo");
+            }
+            else
+            {
+                SetStatus("Captura local activa.", "Activo");
+            }
+
+            StartButton.IsEnabled = false;
+            StopButton.IsEnabled = true;
+            MainTabs.SelectedIndex = 1;
+
+            UpdateExcludedRect();
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"[RDESK-Util] No se pudo iniciar la captura: {ex.Message}");
+            SetStatus($"Error de captura: {ex.Message}", "Error", true);
+            StartButton.IsEnabled = true;
+            StopButton.IsEnabled = false;
+        }
+    }
+
+    public void StartClient() => _ = StartClientAsync();
+
+    private async Task StartClientAsync()
+    {
+        if (Design.IsDesignMode || _clientStarted || string.IsNullOrWhiteSpace(RemoteHost))
+            return;
+
+        _clientStarted = true;
+        SetStatus($"Conectando a {RemoteHost}:{ControlPort}...", "Conectando");
+        StartButton.IsEnabled = false;
+        StopButton.IsEnabled = true;
+
+        try
+        {
+            _client = new RdeskClient(RemoteHost, ControlPort, VideoPort, Token);
+            _client.Log += AppendLog;
+            _client.FrameRendered += OnRemoteFrameRendered;
+            await _client.ConnectAsync();
+
+            RefreshRecentList(RecentConnections.AddOrUpdate(RemoteHost, Token));
+            Title = $"rdesk-util - {RemoteHost}";
+            SetStatus($"Conectado a {RemoteHost}.", "Conectado");
+            MainTabs.SelectedIndex = 1;
+
+            if (App.InjectTestInput)
+                _ = InjectTestInputLoopAsync();
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"[Client] Error: {ex.Message}");
+            SetStatus($"Error de conexión: {ex.Message}", "Error", true);
+            Title = "rdesk-util - error de conexión";
+            StartButton.IsEnabled = true;
+            StopButton.IsEnabled = false;
+        }
+    }
+
+    private async Task InjectTestInputLoopAsync()
+    {
+        await Task.Delay(1000);
+        while (_client is { IsDisposed: false })
+        {
+            _client.SendPointerAbs(0.5, 0.5);
+            _client.SendButton(0x110, true);
+            _client.SendButton(0x110, false);
+            _client.SendKey(30, true);
+            _client.SendKey(30, false);
+            _client.SendScrollDiscrete(0, 120);
+            AppendLog("[Client] Input sintético enviado (abs/button/key/scroll)");
+            await Task.Delay(2000);
+        }
+    }
+
+    private void OnRemoteFrameRendered(WriteableBitmap bitmap)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ScreenView.Source = bitmap;
+        StatusText.IsVisible = false;
+        ScreenView.InvalidateVisual();
+    }
+}

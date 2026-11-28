@@ -1,0 +1,144 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- Base, igual que el resto de proyectos -Util -->
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{DynamicResource RdeskBackground}" />
+    <Setter Property="Foreground" Value="{DynamicResource RdeskText}" />
+  </Style>
+
+  <Style Selector="TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource RdeskText}" />
+  </Style>
+
+  <Style Selector="TextBlock.Subtitle">
+    <Setter Property="Foreground" Value="{DynamicResource RdeskTextDim}" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+
+  <Style Selector="TextBlock.SectionTitle">
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Margin" Value="0,0,0,2" />
+  </Style>
+
+  <!-- Botones -->
+  <Style Selector="Button">
+    <Setter Property="Background" Value="{DynamicResource RdeskCard}" />
+    <Setter Property="Foreground" Value="{DynamicResource RdeskText}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RdeskBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+
+  <Style Selector="Button:pointerover">
+    <Setter Property="Background" Value="{DynamicResource RdeskAccentHover}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
+  <Style Selector="Button:pressed">
+    <Setter Property="Background" Value="{DynamicResource RdeskAccentPressed}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
+  <Style Selector="Button:disabled">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+
+  <Style Selector="Button.Accent">
+    <Setter Property="Background" Value="{DynamicResource RdeskAccent}" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RdeskAccentPressed}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <Style Selector="Button.Accent:pointerover">
+    <Setter Property="Background" Value="{DynamicResource RdeskAccentHover}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
+  <Style Selector="Button.Accent:pressed">
+    <Setter Property="Background" Value="{DynamicResource RdeskAccentPressed}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
+  <!-- Campos de texto -->
+  <Style Selector="TextBox">
+    <Setter Property="Background" Value="{DynamicResource RdeskBackground}" />
+    <Setter Property="Foreground" Value="{DynamicResource RdeskText}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RdeskBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="8,6" />
+  </Style>
+
+  <Style Selector="TextBox:focus">
+    <Setter Property="BorderBrush" Value="{DynamicResource RdeskAccent}" />
+  </Style>
+
+  <!-- Listas -->
+  <Style Selector="ListBox">
+    <Setter Property="Background" Value="{DynamicResource RdeskBackground}" />
+    <Setter Property="Foreground" Value="{DynamicResource RdeskText}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RdeskBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="4" />
+  </Style>
+
+  <Style Selector="ListBoxItem:selected">
+    <Setter Property="Background" Value="{DynamicResource RdeskAccentPressed}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
+  <Style Selector="ListBoxItem:pointerover">
+    <Setter Property="Background" Value="{DynamicResource RdeskCard}" />
+  </Style>
+
+  <!-- Pestañas -->
+  <Style Selector="TabControl">
+    <Setter Property="Background" Value="{DynamicResource RdeskBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RdeskBorder}" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+
+  <Style Selector="TabItem">
+    <Setter Property="Background" Value="{DynamicResource RdeskPanel}" />
+    <Setter Property="Foreground" Value="{DynamicResource RdeskText}" />
+    <Setter Property="Padding" Value="14,8" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+
+  <Style Selector="TabItem:selected">
+    <Setter Property="Background" Value="{DynamicResource RdeskCard}" />
+    <Setter Property="Foreground" Value="{DynamicResource RdeskAccent}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <!-- Tarjetas / paneles elevados -->
+  <Style Selector="Border.Card">
+    <Setter Property="Background" Value="{DynamicResource RdeskCard}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RdeskBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="16" />
+    <Setter Property="BoxShadow" Value="0 4 12 #80000000" />
+  </Style>
+
+  <Style Selector="Border.StatusBar">
+    <Setter Property="Background" Value="{DynamicResource RdeskPanel}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RdeskBorder}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+    <Setter Property="Padding" Value="12,6" />
+  </Style>
+
+  <Style Selector="Border.StatePill">
+    <Setter Property="Background" Value="{DynamicResource RdeskCard}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RdeskAccent}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="12,4" />
+  </Style>
+
+</Styles>

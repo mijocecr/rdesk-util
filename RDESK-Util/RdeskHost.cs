@@ -1,0 +1,409 @@
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using SkiaSharp; // codificación JPEG del frame
+
+namespace RDESK_Util;
+
+using System;
+using System.Buffers;
+using System.Buffers.Binary;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Media.Imaging;
+
+
+
+public sealed class RdeskHost : IDisposable
+{
+    private readonly WaylanSession _session;
+    private readonly int _controlPort;
+    private readonly int _videoPort;
+    private readonly string _token;
+    private readonly int _maxFps;
+    private readonly object _stateLock = new();
+
+    private TcpListener? _tcpListener;
+    private UdpClient? _udpSender;
+    private IPEndPoint? _clientVideoEndpoint;
+    private CancellationTokenSource? _cts;
+    private Task? _acceptLoopTask;
+
+    private readonly Dictionary<string, DateTime> _lastInputLog = new();
+
+    private uint _frameCounter;
+    private long _lastSendMs; // limitador de fps
+    private uint _lastWidth;
+    private uint _lastHeight;
+    private bool _disposed;
+
+    public RdeskHost(
+        WaylanSession session,
+        int controlPort = RdeskProtocol.DefaultControlPort,
+        int videoPort = RdeskProtocol.DefaultVideoPort,
+        string token = "rdesk",
+        int maxFps = 24)
+    {
+        _session = session ?? throw new ArgumentNullException(nameof(session));
+        _controlPort = controlPort;
+        _videoPort = videoPort;
+        _token = token ?? string.Empty;
+        _maxFps = Math.Clamp(maxFps, 1, 60);
+    }
+
+    public event Action<string>? Log;
+
+    public void Start()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_cts != null) return;
+
+        _cts = new CancellationTokenSource();
+        _udpSender = new UdpClient();
+        _tcpListener = new TcpListener(IPAddress.Any, _controlPort);
+        _tcpListener.Start();
+
+        _session.FrameRendered += OnFrameRendered;
+        _acceptLoopTask = Task.Run(() => AcceptClientsLoopAsync(_cts.Token));
+
+        EmitLog($"Host escuchando en TCP:{_controlPort} y UDP:{_videoPort}.");
+    }
+
+    private async Task AcceptClientsLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && _tcpListener != null)
+        {
+            try
+            {
+                TcpClient client = await _tcpListener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+                client.NoDelay = true;
+
+                if (client.Client.RemoteEndPoint is IPEndPoint remoteEp)
+                    EmitLog($"Conexion TCP desde {remoteEp.Address}:{remoteEp.Port} (pendiente de token).");
+
+                _ = Task.Run(() => HandleClientAsync(client, ct), ct);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                EmitLog($"Error aceptando cliente TCP: {ex.Message}");
+            }
+        }
+    }
+
+    private async Task HandleClientAsync(TcpClient client, CancellationToken ct)
+    {
+        IPEndPoint? remoteEp = client.Client.RemoteEndPoint as IPEndPoint;
+        using (client)
+        {
+            NetworkStream stream = client.GetStream();
+            byte[] lenBuf = new byte[4];
+
+            while (!ct.IsCancellationRequested && client.Connected)
+            {
+                if (!await ReadExactAsync(stream, lenBuf, ct).ConfigureAwait(false))
+                    break;
+
+                uint msgLen = BinaryPrimitives.ReadUInt32LittleEndian(lenBuf);
+                if (msgLen == 0 || msgLen > 1024 * 64)
+                {
+                    EmitLog($"Longitud de mensaje TCP inválida: {msgLen}");
+                    break;
+                }
+
+                byte[] payload = ArrayPool<byte>.Shared.Rent((int)msgLen);
+                try
+                {
+                    if (!await ReadExactAsync(stream, payload.AsMemory(0, (int)msgLen), ct).ConfigureAwait(false))
+                        break;
+
+                    ProcessMessage(stream, remoteEp, payload.AsSpan(0, (int)msgLen));
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(payload);
+                }
+            }
+        }
+
+        // Al cerrar, dejar de enviar vídeo a ese cliente.
+        lock (_stateLock)
+        {
+            if (remoteEp != null && _clientVideoEndpoint != null &&
+                _clientVideoEndpoint.Address.Equals(remoteEp.Address))
+                _clientVideoEndpoint = null;
+        }
+
+        EmitLog("Sesión TCP de cliente cerrada.");
+    }
+
+    private void ProcessMessage(NetworkStream stream, IPEndPoint? remoteEp, ReadOnlySpan<byte> frame)
+    {
+        RdeskMessageType type = (RdeskMessageType)frame[0];
+        ReadOnlySpan<byte> data = frame[1..];
+
+        switch (type)
+        {
+            case RdeskMessageType.Hello:
+                HandleHello(stream, remoteEp, data);
+                break;
+
+            case RdeskMessageType.PointerAbs when data.Length >= 16:
+                double x = BitConverter.UInt64BitsToDouble(BinaryPrimitives.ReadUInt64LittleEndian(data[0..8]));
+                double y = BitConverter.UInt64BitsToDouble(BinaryPrimitives.ReadUInt64LittleEndian(data[8..16]));
+                uint w, h;
+                lock (_stateLock)
+                {
+                    w = _lastWidth;
+                    h = _lastHeight;
+                }
+                // libei espera pixeles logicos dentro de la region del dispositivo.
+                if (w > 0 && h > 0)
+                {
+                    double px = Math.Clamp(x, 0.0, 1.0) * w;
+                    double py = Math.Clamp(y, 0.0, 1.0) * h;
+                    _session.SendPointerAbs(px, py);
+                    LogInput("abs", $"Input abs ({px:F0}, {py:F0}) px");
+                }
+                break;
+
+            case RdeskMessageType.PointerRel when data.Length >= 16:
+                double dx = BitConverter.UInt64BitsToDouble(BinaryPrimitives.ReadUInt64LittleEndian(data[0..8]));
+                double dy = BitConverter.UInt64BitsToDouble(BinaryPrimitives.ReadUInt64LittleEndian(data[8..16]));
+                _session.SendPointerRel(dx, dy);
+                LogInput("rel", $"Input rel ({dx:F1}, {dy:F1})");
+                break;
+
+            case RdeskMessageType.Button when data.Length >= 5:
+                uint btnCode = BinaryPrimitives.ReadUInt32LittleEndian(data[0..4]);
+                bool btnPressed = data[4] != 0;
+                _session.SendButton(btnCode, btnPressed);
+                LogInput("button", $"Input button 0x{btnCode:X} pressed={btnPressed}");
+                break;
+
+            case RdeskMessageType.ScrollDiscrete when data.Length >= 8:
+                int stepX = BinaryPrimitives.ReadInt32LittleEndian(data[0..4]);
+                int stepY = BinaryPrimitives.ReadInt32LittleEndian(data[4..8]);
+                _session.SendScrollDiscrete(stepX, stepY);
+                LogInput("scroll", $"Input scroll ({stepX}, {stepY})");
+                break;
+
+            case RdeskMessageType.Key when data.Length >= 5:
+                uint keyCode = BinaryPrimitives.ReadUInt32LittleEndian(data[0..4]);
+                bool keyPressed = data[4] != 0;
+                _session.SendKey(keyCode, keyPressed);
+                LogInput("key", $"Input key {keyCode} pressed={keyPressed}");
+                break;
+        }
+    }
+
+    private void HandleHello(NetworkStream stream, IPEndPoint? remoteEp, ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 18 + RdeskProtocol.TokenBytes)
+        {
+            RejectHandshake(stream, "Hello demasiado corto.");
+            return;
+        }
+
+        uint magic = BinaryPrimitives.ReadUInt32LittleEndian(data[0..4]);
+        byte ver = data[4];
+        if (magic != RdeskProtocol.Magic || ver != RdeskProtocol.Version)
+        {
+            RejectHandshake(stream, $"Handshake rechazado (magic=0x{magic:X8}, ver={ver}).");
+            return;
+        }
+
+        // Token compartido: evita que cualquiera en la LAN tome el control.
+        string clientToken = RdeskInputCodec.ReadToken(data[18..(18 + RdeskProtocol.TokenBytes)]);
+        if (!string.Equals(clientToken, _token, StringComparison.Ordinal))
+        {
+            RejectHandshake(stream, "Handshake rechazado: token incorrecto.");
+            return;
+        }
+
+        // Solo ahora, con token validado, se habilita el destino del vídeo.
+        if (remoteEp != null)
+        {
+            lock (_stateLock)
+            {
+                _clientVideoEndpoint = new IPEndPoint(remoteEp.Address, _videoPort);
+            }
+            EmitLog($"Cliente autenticado desde {remoteEp.Address}.");
+        }
+
+        uint w, h;
+        lock (_stateLock)
+        {
+            w = _lastWidth;
+            h = _lastHeight;
+        }
+
+        // El Hello puede llegar antes del primer frame renderizado.
+        if (w == 0 || h == 0)
+        {
+            w = (uint)_session.FrameWidth;
+            h = (uint)_session.FrameHeight;
+        }
+
+        byte[] helloBuf = ArrayPool<byte>.Shared.Rent(64);
+        try
+        {
+            int written = RdeskInputCodec.WriteHello(
+                helloBuf,
+                RdeskRole.Host,
+                w,
+                h,
+                _session.Capabilities,
+                _token);
+            stream.Write(helloBuf.AsSpan(0, written));
+            stream.Flush();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(helloBuf);
+        }
+    }
+
+    private unsafe void OnFrameRendered(WriteableBitmap bitmap)
+    {
+        if (_disposed || _udpSender == null) return;
+
+        // Limite de fps: el portal entrega ~24, pero no saturamos la LAN.
+        long nowMs = Environment.TickCount64;
+        long minInterval = 1000L / _maxFps;
+        lock (_stateLock)
+        {
+            if (nowMs - _lastSendMs < minInterval) return;
+            _lastSendMs = nowMs;
+        }
+
+        IPEndPoint? targetEp;
+        lock (_stateLock)
+        {
+            targetEp = _clientVideoEndpoint;
+        }
+
+        if (targetEp == null) return;
+
+        int width = bitmap.PixelSize.Width;
+        int height = bitmap.PixelSize.Height;
+        if (width <= 0 || height <= 0) return;
+
+        using var fb = bitmap.Lock();
+
+        // Comprimir BGRA -> JPEG (~100-300 KB en vez de ~8 MB por frame).
+        var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var pixmap = new SKPixmap(info, (IntPtr)fb.Address, fb.RowBytes);
+        using var image = SKImage.FromPixels(pixmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, 80);
+        if (encoded == null) return;
+        byte[] jpeg = encoded.ToArray();
+
+        lock (_stateLock)
+        {
+            _lastWidth = (uint)width;
+            _lastHeight = (uint)height;
+        }
+
+        uint frameId = Interlocked.Increment(ref _frameCounter);
+        int frameBytes = jpeg.Length;
+        int maxPayload = RdeskProtocol.MaxUdpPayloadSize;
+        int chunkCount = (frameBytes + maxPayload - 1) / maxPayload;
+        if (chunkCount > ushort.MaxValue) return;
+
+        byte[] packet = ArrayPool<byte>.Shared.Rent(RdeskVideoChunkHeader.SizeInBytes + maxPayload);
+        try
+        {
+            int offset = 0;
+            for (ushort i = 0; i < chunkCount; i++)
+            {
+                int remaining = frameBytes - offset;
+                int payloadLen = Math.Min(maxPayload, remaining);
+
+                var header = new RdeskVideoChunkHeader
+                {
+                    FrameId = frameId,
+                    Width = (uint)width,
+                    Height = (uint)height,
+                    FrameBytes = (uint)frameBytes,
+                    ChunkIndex = i,
+                    ChunkCount = (ushort)chunkCount,
+                    PayloadLen = (uint)payloadLen,
+                    Codec = RdeskProtocol.CodecJpeg
+                };
+
+                header.WriteTo(packet.AsSpan(0, RdeskVideoChunkHeader.SizeInBytes));
+                Buffer.BlockCopy(jpeg, offset, packet, RdeskVideoChunkHeader.SizeInBytes, payloadLen);
+
+                _udpSender.Send(packet, RdeskVideoChunkHeader.SizeInBytes + payloadLen, targetEp);
+                offset += payloadLen;
+            }
+
+            LogInput("jpeg", $"JPEG {frameBytes / 1024} KB -> {chunkCount} paquetes UDP");
+        }
+        catch (SocketException)
+        {
+            // En UDP se toleran errores puntuales de envío sin frenar la captura
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(packet);
+        }
+    }
+
+    private static async Task<bool> ReadExactAsync(NetworkStream stream, Memory<byte> buffer, CancellationToken ct)
+    {
+        int totalRead = 0;
+        while (totalRead < buffer.Length)
+        {
+            int read = await stream.ReadAsync(buffer[totalRead..], ct).ConfigureAwait(false);
+            if (read == 0) return false;
+            totalRead += read;
+        }
+        return true;
+    }
+
+    // Evita inundar la consola cuando llegan cientos de eventos por segundo.
+    private void LogInput(string key, string msg)
+    {
+        DateTime now = DateTime.UtcNow;
+        lock (_stateLock)
+        {
+            if (_lastInputLog.TryGetValue(key, out DateTime last) &&
+                (now - last).TotalMilliseconds < 500)
+                return;
+            _lastInputLog[key] = now;
+        }
+        EmitLog(msg);
+    }
+
+    // Rechazo: cerrar TCP para que el cliente no quede esperando el Hello.
+    private void RejectHandshake(NetworkStream stream, string reason)
+    {
+        EmitLog(reason);
+        try { stream.Dispose(); } catch { }
+    }
+
+    private void EmitLog(string msg) => Log?.Invoke($"[Host] {msg}");
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+
+        _session.FrameRendered -= OnFrameRendered;
+        _cts?.Cancel();
+
+        try { _tcpListener?.Stop(); } catch { }
+        try { _udpSender?.Dispose(); } catch { }
+        try { _acceptLoopTask?.Wait(TimeSpan.FromSeconds(1)); } catch { }
+
+        _cts?.Dispose();
+        _cts = null;
+    }
+}

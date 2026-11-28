@@ -1,0 +1,22 @@
+# .NET build output
+bin/
+obj/
+publish/
+dist/
+out/
+
+# IDE
+.idea/
+.vscode/
+*.user
+*.suo
+riderModule.iml
+/_ReSharper.Caches/
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# OS
+.DS_Store
+Thumbs.db

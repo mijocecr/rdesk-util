@@ -1,0 +1,57 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <ResourceDictionary.ThemeDictionaries>
+
+    <!-- Tema claro -->
+    <ResourceDictionary x:Key="Light">
+      <Color x:Key="RdeskBackgroundColor">#F0F3F6</Color>
+      <Color x:Key="RdeskPanelColor">#E3E9EF</Color>
+      <Color x:Key="RdeskCardColor">#FFFFFF</Color>
+      <Color x:Key="RdeskBorderColor">#B9C4CE</Color>
+      <Color x:Key="RdeskTextColor">#1A1A1A</Color>
+      <Color x:Key="RdeskTextDimColor">#5A6672</Color>
+
+      <Color x:Key="RdeskAccentColor">#1C7FBF</Color>
+      <Color x:Key="RdeskAccentHoverColor">#2A9BD8</Color>
+      <Color x:Key="RdeskAccentPressedColor">#146796</Color>
+
+      <Color x:Key="RdeskGreenColor">#2E7D32</Color>
+      <Color x:Key="RdeskRedColor">#C62828</Color>
+    </ResourceDictionary>
+
+    <!-- Tema oscuro (principal) -->
+    <ResourceDictionary x:Key="Dark">
+      <Color x:Key="RdeskBackgroundColor">#0B0F14</Color>
+      <Color x:Key="RdeskPanelColor">#111820</Color>
+      <Color x:Key="RdeskCardColor">#17222D</Color>
+      <Color x:Key="RdeskBorderColor">#263442</Color>
+      <Color x:Key="RdeskTextColor">#E6EDF3</Color>
+      <Color x:Key="RdeskTextDimColor">#8B98A5</Color>
+
+      <Color x:Key="RdeskAccentColor">#4CC2FF</Color>
+      <Color x:Key="RdeskAccentHoverColor">#74D4FF</Color>
+      <Color x:Key="RdeskAccentPressedColor">#2AA6E0</Color>
+
+      <Color x:Key="RdeskGreenColor">#6BBE45</Color>
+      <Color x:Key="RdeskRedColor">#E5534B</Color>
+    </ResourceDictionary>
+
+  </ResourceDictionary.ThemeDictionaries>
+
+  <!-- Brushes -->
+  <SolidColorBrush x:Key="RdeskBackground" Color="{DynamicResource RdeskBackgroundColor}" />
+  <SolidColorBrush x:Key="RdeskPanel"      Color="{DynamicResource RdeskPanelColor}" />
+  <SolidColorBrush x:Key="RdeskCard"       Color="{DynamicResource RdeskCardColor}" />
+  <SolidColorBrush x:Key="RdeskBorder"     Color="{DynamicResource RdeskBorderColor}" />
+  <SolidColorBrush x:Key="RdeskText"       Color="{DynamicResource RdeskTextColor}" />
+  <SolidColorBrush x:Key="RdeskTextDim"    Color="{DynamicResource RdeskTextDimColor}" />
+
+  <SolidColorBrush x:Key="RdeskAccent"        Color="{DynamicResource RdeskAccentColor}" />
+  <SolidColorBrush x:Key="RdeskAccentHover"   Color="{DynamicResource RdeskAccentHoverColor}" />
+  <SolidColorBrush x:Key="RdeskAccentPressed" Color="{DynamicResource RdeskAccentPressedColor}" />
+
+  <SolidColorBrush x:Key="RdeskGreen" Color="{DynamicResource RdeskGreenColor}" />
+  <SolidColorBrush x:Key="RdeskRed"   Color="{DynamicResource RdeskRedColor}" />
+
+</ResourceDictionary>

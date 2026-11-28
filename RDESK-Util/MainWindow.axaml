@@ -1,0 +1,173 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="RDESK_Util.MainWindow"
+        Title="rdesk-util"
+        Width="1120"
+        Height="720"
+        MinWidth="900"
+        MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        KeyDown="OnKeyDown"
+        KeyUp="OnKeyUp">
+
+    <DockPanel>
+
+        <!-- CABECERA -->
+        <Border DockPanel.Dock="Top"
+                Classes="StatusBar"
+                BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel>
+                    <TextBlock Text="RDESK-Util"
+                               FontSize="22"
+                               FontWeight="Bold" />
+                    <TextBlock Text="Control remoto sobre Wayland / EIS"
+                               Classes="Subtitle" />
+                </StackPanel>
+                <Border Grid.Column="1"
+                        Classes="StatePill"
+                        VerticalAlignment="Center">
+                    <TextBlock x:Name="ConnectionStateText"
+                               Text="Sin conexión"
+                               FontSize="13"
+                               Foreground="{DynamicResource RdeskTextDim}" />
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- BARRA DE ESTADO -->
+        <Border DockPanel.Dock="Bottom" Classes="StatusBar">
+            <TextBlock x:Name="StatusBarText"
+                       Text="Listo."
+                       FontSize="12"
+                       Foreground="{DynamicResource RdeskTextDim}" />
+        </Border>
+
+        <!-- CONTENIDO -->
+        <TabControl x:Name="MainTabs">
+
+            <!-- CONEXION -->
+            <TabItem Header="Conexión">
+                <Grid ColumnDefinitions="380,*" Margin="16">
+
+                    <!-- Formulario -->
+                    <Border Classes="Card" Margin="0,0,16,0">
+                        <StackPanel Spacing="12">
+
+                            <TextBlock Text="Modo"
+                                       Classes="SectionTitle" />
+                            <StackPanel Spacing="6">
+                                <RadioButton x:Name="ModeLocalRadio"
+                                             Content="Local (prueba)"
+                                             GroupName="RdeskMode"
+                                             IsChecked="True"
+                                             Click="OnModeChanged" />
+                                <RadioButton x:Name="ModeHostRadio"
+                                             Content="Host (equipo controlado)"
+                                             GroupName="RdeskMode"
+                                             Click="OnModeChanged" />
+                                <RadioButton x:Name="ModeClientRadio"
+                                             Content="Cliente (este equipo controla)"
+                                             GroupName="RdeskMode"
+                                             Click="OnModeChanged" />
+                            </StackPanel>
+
+                            <TextBlock Text="IP del host"
+                                       Classes="SectionTitle"
+                                       Margin="0,6,0,0" />
+                            <TextBox x:Name="HostIpTextBox"
+                                     PlaceholderText="192.168.1.50"
+                                     IsEnabled="False" />
+
+                            <TextBlock Text="Token compartido"
+                                       Classes="SectionTitle"
+                                       Margin="0,6,0,0" />
+                            <TextBox x:Name="TokenTextBox"
+                                     Text="rdesk" />
+
+                            <StackPanel Orientation="Horizontal"
+                                        Spacing="8"
+                                        Margin="0,8,0,0">
+                                <Button x:Name="StartButton"
+                                        Content="Iniciar"
+                                        Classes="Accent"
+                                        Width="110"
+                                        Click="OnStartClick" />
+                                <Button x:Name="StopButton"
+                                        Content="Detener"
+                                        Width="110"
+                                        IsEnabled="False"
+                                        Click="OnStopClick" />
+                            </StackPanel>
+
+                            <TextBlock x:Name="FormHintText"
+                                       Classes="Subtitle"
+                                       TextWrapping="Wrap"
+                                       Text="El modo local captura y muestra la pantalla sin red. Host y cliente deben usar el mismo token." />
+
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Conexiones rapidas -->
+                    <Border Classes="Card">
+                        <DockPanel>
+                            <Grid DockPanel.Dock="Top"
+                                  ColumnDefinitions="*,Auto,Auto"
+                                  Margin="0,0,0,10">
+                                <TextBlock Text="Conexiones rápidas"
+                                           Classes="SectionTitle"
+                                           VerticalAlignment="Center" />
+                                <Button Grid.Column="1"
+                                        x:Name="ConnectRecentButton"
+                                        Content="Conectar"
+                                        Margin="0,0,8,0"
+                                        Click="OnConnectRecentClick" />
+                                <Button Grid.Column="2"
+                                        x:Name="RemoveRecentButton"
+                                        Content="Quitar"
+                                        Click="OnRemoveRecentClick" />
+                            </Grid>
+
+                            <TextBlock x:Name="RecentEmptyText"
+                                       DockPanel.Dock="Top"
+                                       Classes="Subtitle"
+                                       Text="Aún no hay destinos. Conéctate a un host y aparecerán aquí."
+                                       Margin="0,8,0,0" />
+
+                            <ListBox x:Name="RecentListBox"
+                                     Margin="0,8,0,0"
+                                     DoubleTapped="OnRecentDoubleTapped" />
+                        </DockPanel>
+                    </Border>
+
+                </Grid>
+            </TabItem>
+
+            <!-- PANTALLA -->
+            <TabItem Header="Pantalla">
+                <Grid Background="Black">
+                    <Image x:Name="ScreenView"
+                           Stretch="Uniform"
+                           PointerMoved="OnPointerMoved"
+                           PointerPressed="OnPointerPressed"
+                           PointerReleased="OnPointerReleased"
+                           PointerWheelChanged="OnPointerWheel" />
+                    <TextBlock x:Name="StatusText"
+                               Text="Sin captura. Elige un modo en la pestaña Conexión."
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               Foreground="#AAAAAA" />
+                </Grid>
+            </TabItem>
+
+            <!-- REGISTRO -->
+            <TabItem Header="Registro">
+                <Border Classes="Card" Margin="16">
+                    <ListBox x:Name="LogList" />
+                </Border>
+            </TabItem>
+
+        </TabControl>
+
+    </DockPanel>
+</Window>

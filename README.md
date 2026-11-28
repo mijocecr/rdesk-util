@@ -1,0 +1,96 @@
+# RDESK‑Util
+
+RDESK -> (Remote Desktop)
+
+RDESK‑Util is a remote control utility for Linux/Wayland systems. The
+**host** (controlled machine) captures the screen and receives mouse,
+keyboard and scroll events; the **client** (controlling machine) displays
+the video and sends those events back over the LAN.
+
+It is built with Avalonia and uses a small native bridge (`libwaylan_core.so`)
+that talks to the xdg-desktop-portal screen capture session, PipeWire and
+libei (EIS) for input injection.
+
+---
+
+## GUI
+
+The application follows the same visual pattern as the other `-Util` projects
+(Fluent theme plus `Styles/*Colors.axaml` and `Styles/*Styles.axaml`):
+
+- **Conexión**
+  - Mode selector: *Local (test)*, *Host (controlled machine)*,
+    *Cliente (this machine controls)*.
+  - Host IP field (enabled only in client mode) and shared token.
+  - *Iniciar / Detener* buttons.
+  - **Conexiones rápidas**: recent destinations, connect with double-click or
+    button, and remove entries.
+- **Pantalla**: video preview and mouse/keyboard input forwarding. Key events
+  are only sent while this tab is active and no text field has focus.
+- **Registro**: host/client log (last 200 lines).
+
+Recent destinations are stored in `~/.config/RDESK-Util/recent.json` (max 10,
+ordered by last use; the token is stored in plain text).
+
+---
+
+## Modes
+
+| Mode | Role | Network |
+| --- | --- | --- |
+| `Local` | Preview + input test on the same machine | none |
+| `--host` | Controlled machine: captures, sends video, receives input | listens TCP `47890`, sends UDP `47891` |
+| `--connect <IP>` | Controlling machine: shows video, sends input | connects TCP `47890`, listens UDP `47891` |
+
+The host requires Wayland, the desktop portal, PipeWire and `libei.so.1` /
+`libpipewire-0.3.so.0`. The client does not load the native library.
+
+---
+
+## CLI
+
+```bash
+./RDESK-Util                          # GUI, choose the mode there
+./RDESK-Util --host                   # start as host
+./RDESK-Util --connect 192.168.1.50   # connect to that host
+./RDESK-Util --host --token secreto --fps 30
+./RDESK-Util --no-preview --no-mask   # headless / no self-window mask
+./RDESK-Util --no-capture             # GUI only, no capture session
+./RDESK-Util --self-test              # headless capture + synthetic input check
+./RDESK-Util --inject-input           # client sends synthetic input (testing)
+```
+
+Host and client must use the same token (default `rdesk`). Video is JPEG at
+quality 80; `--fps` accepts 1–60 (default 24). There is no encryption: use a
+trusted LAN.
+
+---
+
+## Building
+
+```bash
+dotnet build RDESK-Util/RDESK-Util.csproj -c Debug
+dotnet publish RDESK-Util/RDESK-Util.csproj -c Release -r linux-x64 \
+    --self-contained true -o dist
+```
+
+The native source of `libwaylan_core.so` is included in
+`RDESK-Util/Native/waylan-core-src.tar.gz`; see
+[RDESK-Util/Native/README.md](RDESK-Util/Native/README.md) for extraction and
+compilation instructions. The binary is also included in the project as
+`Libraries/libwaylan_core.so`.
+
+---
+
+## License
+
+RDESK‑Util is distributed under the **MIT License**. See [LICENSE.txt](LICENSE.txt).
+
+---
+
+Project Status
+---
+
+RDESK‑Util is under active development and intended for homelabs and local
+networks. The GUI, the native capture/input bridge and the LAN protocol are
+functional; use it only on networks you trust.
