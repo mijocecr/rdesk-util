@@ -107,6 +107,11 @@
     <Setter Property="CornerRadius" Value="4" />
   </Style>
 
+  <Style Selector="ListBoxItem">
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+
   <Style Selector="ListBoxItem:selected">
     <Setter Property="Background" Value="{DynamicResource RdeskAccentPressed}" />
     <Setter Property="Foreground" Value="White" />

@@ -18,20 +18,26 @@ libei (EIS) for input injection.
 The application follows the same visual pattern as the other `-Util` projects
 (Fluent theme plus `Styles/*Colors.axaml` and `Styles/*Styles.axaml`):
 
+- **Header**: *Administración de equipos en red* (the OS window title stays
+  `rdesk-util`).
 - **Connection bar** (always visible, on every tab): host/IP field spanning the
   full row (enabled only in client mode), shared token, and a single dynamic
   button: blue *Conectar* when idle, red *Desconectar* when active.
 - **Conexión / Pantalla** (single tab): mode selector on the left
   (*Host (controlled machine)*, *Cliente (this machine controls)* — the test-only
   *Local* mode is CLI-only) plus **Conexiones rápidas**: each recent destination
-  is a compact card showing host plus token/status (*Conectado ahora* / last
-  use) with a *Quitar* button; connect/disconnect lives only in the top bar.
-  Video preview and
-  mouse/keyboard forwarding are on the right. Key events are only sent while
-  this tab is active and no text field has focus.
+  is a compact card that spans the full width of the panel (with a little space
+  above) and shows host plus token/status (*Conectado ahora* / last use) with a
+  *Quitar* button; connect/disconnect lives only in the top bar.
+  Video preview and mouse/keyboard forwarding are on the right, with a
+  *Pantalla completa* button in client mode (exit with *Esc* or *Salir de
+  pantalla completa*). Key events are only sent while this tab is active (or in
+  fullscreen) and no text field has focus.
 - **Registro**: host/client log (last 200 lines).
-- The centered status bar text shows `Cerratonix  |  https://github.com/mijocecr` when clicked,
-  as in the other `-Util` applications. The window title stays `rdesk-util`.
+- Starting the host or connecting to one shows the same reference-counted
+  loading dialog used by the other `-Util` apps (indeterminate progress bar).
+- The centered status bar text shows `Cerratonix  |  https://github.com/mijocecr`
+  when clicked, as in the other `-Util` applications.
 
 Recent destinations are stored in `~/.config/RDESK-Util/recent.json` (max 10,
 ordered by last use; the token is stored in plain text).

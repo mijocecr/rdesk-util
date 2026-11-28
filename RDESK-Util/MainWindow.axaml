@@ -11,17 +11,21 @@
         KeyDown="OnKeyDown"
         KeyUp="OnKeyUp">
 
-    <DockPanel>
+    <Panel>
+
+        <DockPanel>
 
         <!-- CABECERA -->
-        <Border DockPanel.Dock="Top"
+        <Border x:Name="HeaderBar"
+                DockPanel.Dock="Top"
                 Classes="StatusBar"
                 BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="*,Auto">
                 <StackPanel>
-                    <TextBlock Text="RDESK-Util"
-                               FontSize="22"
-                               FontWeight="Bold" />
+                    <TextBlock Text="Administración de equipos en red"
+                               FontSize="20"
+                               FontWeight="Bold"
+                               TextWrapping="Wrap" />
                     <TextBlock Text="Control remoto sobre Wayland / EIS"
                                Classes="Subtitle" />
                 </StackPanel>
@@ -29,7 +33,7 @@
         </Border>
 
         <!-- BARRA DE CONEXION (visible en todas las pestañas) -->
-        <Border DockPanel.Dock="Top" Classes="StatusBar" BorderThickness="0,0,0,1" Padding="12,8">
+        <Border x:Name="ConnectionBar" DockPanel.Dock="Top" Classes="StatusBar" BorderThickness="0,0,0,1" Padding="12,8">
             <Grid RowDefinitions="Auto,Auto"
                   ColumnDefinitions="Auto,*,Auto"
                   RowSpacing="6"
@@ -60,7 +64,7 @@
         </Border>
 
         <!-- BARRA DE ESTADO -->
-        <Border DockPanel.Dock="Bottom" Classes="StatusBar">
+        <Border x:Name="StatusBarArea" DockPanel.Dock="Bottom" Classes="StatusBar">
             <TextBlock x:Name="StatusBarText"
                        Text="Listo."
                        FontSize="12"
@@ -125,7 +129,10 @@
                                          DoubleTapped="OnRecentDoubleTapped">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate DataType="local:RecentConnectionView">
-                                            <Border Classes="RecentCard" Margin="0,0,0,6" Padding="8,6">
+                                            <Border Classes="RecentCard"
+                                                    HorizontalAlignment="Stretch"
+                                                    Margin="0,8,0,0"
+                                                    Padding="10,8">
                                                 <Grid ColumnDefinitions="*,Auto"
                                                       ColumnSpacing="8"
                                                       VerticalAlignment="Center">
@@ -164,6 +171,13 @@
                                    PointerPressed="OnPointerPressed"
                                    PointerReleased="OnPointerReleased"
                                    PointerWheelChanged="OnPointerWheel" />
+                             <Button x:Name="FullscreenButton"
+                                     Content="Pantalla completa"
+                                     HorizontalAlignment="Right"
+                                     VerticalAlignment="Top"
+                                     Margin="10"
+                                     Opacity="0.92"
+                                     Click="OnFullscreenClick" />
                             <TextBlock x:Name="StatusText"
                                        Text="Sin captura. Elige un modo y pulsa Conectar."
                                        HorizontalAlignment="Center"
@@ -186,5 +200,24 @@
 
         </TabControl>
 
-    </DockPanel>
+        </DockPanel>
+
+        <!-- VISUALIZACION A PANTALLA COMPLETA -->
+        <Grid x:Name="FullscreenOverlay"
+              Background="Black"
+              IsVisible="False">
+            <Image x:Name="FullscreenView"
+                   Stretch="Uniform"
+                   PointerMoved="OnPointerMoved"
+                   PointerPressed="OnPointerPressed"
+                   PointerReleased="OnPointerReleased"
+                   PointerWheelChanged="OnPointerWheel" />
+            <Button x:Name="ExitFullscreenButton"
+                    Content="Salir de pantalla completa"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="12"
+                    Click="OnExitFullscreenClick" />
+        </Grid>
+    </Panel>
 </Window>

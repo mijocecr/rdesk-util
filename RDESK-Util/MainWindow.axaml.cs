@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using RDESK_Util.Services;
 
 namespace RDESK_Util;
 
@@ -23,6 +24,7 @@ public partial class MainWindow : Window
     private bool _autoCapture = true;
     private bool _localPreviewActive;
     private bool _minimizedByHost;
+    private bool _fullscreen;
     private string? _connectedHost;
 
     public void DisableAutoCapture() => _autoCapture = false;
@@ -94,6 +96,8 @@ public partial class MainWindow : Window
         bool isHost = ModeHostRadio.IsChecked == true;
 
         HostIpTextBox.IsEnabled = isClient;
+        // El host no tiene espejo local: la pantalla completa es solo para el cliente.
+        FullscreenButton.IsVisible = isClient;
         UpdateActionButton();
 
         FormHintText.Text = isClient
@@ -244,6 +248,8 @@ public partial class MainWindow : Window
             WindowState = WindowState.Normal;
             _minimizedByHost = false;
         }
+        if (_fullscreen)
+            ExitFullscreen();
         _localPreviewActive = ShowPreview;
 
         try { _host?.Dispose(); } catch { }
@@ -312,9 +318,10 @@ public partial class MainWindow : Window
         if (fw <= 0 || fh <= 0)
             return null;
 
-        Point p = e.GetPosition(ScreenView);
-        double viewW = ScreenView.Bounds.Width;
-        double viewH = ScreenView.Bounds.Height;
+        Image view = _fullscreen ? FullscreenView : ScreenView;
+        Point p = e.GetPosition(view);
+        double viewW = view.Bounds.Width;
+        double viewH = view.Bounds.Height;
         if (viewW <= 0 || viewH <= 0) return null;
 
         double scale = Math.Min(viewW / fw, viewH / fh);
@@ -353,7 +360,7 @@ public partial class MainWindow : Window
 
     private void UpdateButtons(PointerEventArgs e)
     {
-        PointerPointProperties props = e.GetCurrentPoint(ScreenView).Properties;
+        PointerPointProperties props = e.GetCurrentPoint(_fullscreen ? FullscreenView : ScreenView).Properties;
         SendIfChanged(ref _leftDown, props.IsLeftButtonPressed, 0x110);
         SendIfChanged(ref _rightDown, props.IsRightButtonPressed, 0x111);
         SendIfChanged(ref _middleDown, props.IsMiddleButtonPressed, 0x112);
@@ -372,7 +379,17 @@ public partial class MainWindow : Window
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         // No reenviar teclas mientras se escribe en el formulario.
-        if (e.Source is TextBox || e.Source is Button || MainTabs.SelectedIndex != 0) return;
+        if (e.Source is TextBox || e.Source is Button) return;
+
+        if (_fullscreen)
+        {
+            if (e.Key == Key.Escape)
+            {
+                ExitFullscreen();
+                return;
+            }
+        }
+        else if (MainTabs.SelectedIndex != 0) return;
 
         uint code = InputMap.ToEvdev(e.Key);
         if (code != 0) DispatchKey(code, true);
@@ -380,7 +397,8 @@ public partial class MainWindow : Window
 
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {
-        if (e.Source is TextBox || e.Source is Button || MainTabs.SelectedIndex != 0) return;
+        if (e.Source is TextBox || e.Source is Button) return;
+        if (!_fullscreen && MainTabs.SelectedIndex != 0) return;
 
         uint code = InputMap.ToEvdev(e.Key);
         if (code != 0) DispatchKey(code, false);
@@ -433,10 +451,52 @@ public partial class MainWindow : Window
             _session?.SendKey(code, pressed);
     }
 
+    // ---------- Pantalla completa ----------
+
+    private void OnFullscreenClick(object? sender, RoutedEventArgs e)
+    {
+        if (_fullscreen)
+        {
+            ExitFullscreen();
+            return;
+        }
+
+        _fullscreen = true;
+        FullscreenView.Source = ScreenView.Source;
+        FullscreenOverlay.IsVisible = true;
+        WindowState = WindowState.FullScreen;
+    }
+
+    private void OnExitFullscreenClick(object? sender, RoutedEventArgs e) => ExitFullscreen();
+
+    private void ExitFullscreen()
+    {
+        _fullscreen = false;
+        FullscreenOverlay.IsVisible = false;
+        FullscreenView.Source = null;
+        WindowState = WindowState.Normal;
+    }
+
+    private void SetFrame(WriteableBitmap bitmap)
+    {
+        ScreenView.Source = bitmap;
+        if (_fullscreen)
+            FullscreenView.Source = bitmap;
+        StatusText.IsVisible = false;
+        ScreenView.InvalidateVisual();
+        if (_fullscreen)
+            FullscreenView.InvalidateVisual();
+    }
+
     public void StartCapture()
     {
         if (Design.IsDesignMode || _sessionStarted || RunMode == RdeskRunMode.Client) return;
         _sessionStarted = true;
+
+        using IDisposable loading = LoadingService.Show(
+            RunMode == RdeskRunMode.Host
+                ? "Iniciando host: negociando captura con el portal..."
+                : "Preparando captura local...");
 
         try
         {
@@ -450,11 +510,7 @@ public partial class MainWindow : Window
             {
                 Dispatcher.UIThread.VerifyAccess();
                 if (_localPreviewActive)
-                {
-                    ScreenView.Source = bitmap;
-                    StatusText.IsVisible = false;
-                    ScreenView.InvalidateVisual();
-                }
+                    SetFrame(bitmap);
             };
             _session.Start();
 
@@ -498,6 +554,8 @@ public partial class MainWindow : Window
         _clientStarted = true;
         SetStatus($"Conectando a {RemoteHost}:{ControlPort}...", "Conectando");
 
+        using IDisposable loading = LoadingService.Show($"Conectando a {RemoteHost}:{ControlPort}...");
+
         try
         {
             _client = new RdeskClient(RemoteHost, ControlPort, VideoPort, Token);
@@ -540,9 +598,7 @@ public partial class MainWindow : Window
     private void OnRemoteFrameRendered(WriteableBitmap bitmap)
     {
         Dispatcher.UIThread.VerifyAccess();
-        ScreenView.Source = bitmap;
-        StatusText.IsVisible = false;
-        ScreenView.InvalidateVisual();
+        SetFrame(bitmap);
     }
 }
 

@@ -1,0 +1,46 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="RDESK_Util.Views.LoadingDialog"
+        Width="380"
+        Height="170"
+        CanResize="False"
+        WindowStartupLocation="CenterScreen"
+        Background="Transparent"
+        TransparencyLevelHint="AcrylicBlur, Blur, Transparent"
+        WindowDecorations="None"
+        ShowInTaskbar="False"
+        Topmost="True">
+
+    <!-- Overlay oscuro, igual que en los otros -Util -->
+    <Border Background="#AA000000">
+        <Border x:Name="CardBorder"
+                Background="{DynamicResource RdeskCard}"
+                BorderBrush="{DynamicResource RdeskAccent}"
+                BorderThickness="2"
+                CornerRadius="12"
+                Padding="22"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Effect="drop-shadow(0 0 18 #000000AA)">
+
+            <StackPanel Spacing="16" HorizontalAlignment="Center">
+                <TextBlock x:Name="MessageText"
+                           Text="Conectando..."
+                           FontSize="16"
+                           FontWeight="SemiBold"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource RdeskText}"
+                           HorizontalAlignment="Center" />
+
+                <ProgressBar x:Name="ProgressBarControl"
+                             IsIndeterminate="True"
+                             Width="260"
+                             Height="8"
+                             Foreground="{DynamicResource RdeskAccent}"
+                             Background="{DynamicResource RdeskPanel}"
+                             CornerRadius="4" />
+            </StackPanel>
+        </Border>
+    </Border>
+</Window>
