@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private bool _localPreviewActive;
     private bool _minimizedByHost;
     private bool _fullscreen;
+    private bool _suppressNextKeyUp;
     private string? _connectedHost;
 
     public void DisableAutoCapture() => _autoCapture = false;
@@ -96,8 +97,8 @@ public partial class MainWindow : Window
         bool isHost = ModeHostRadio.IsChecked == true;
 
         HostIpTextBox.IsEnabled = isClient;
-        // El host no tiene espejo local: la pantalla completa es solo para el cliente.
-        FullscreenButton.IsVisible = isClient;
+        // El host no tiene espejo local: el atajo de pantalla completa es solo del cliente.
+        FullscreenHintText.IsVisible = isClient;
         UpdateActionButton();
 
         FormHintText.Text = isClient
@@ -378,18 +379,27 @@ public partial class MainWindow : Window
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        // El atajo debe funcionar aunque el foco este en el boton Conectar.
+        if (e.Source is not TextBox && e.Key == Key.Enter &&
+            e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+        {
+            _suppressNextKeyUp = true;
+            ToggleFullscreen();
+            e.Handled = true;
+            return;
+        }
+
+        if (_fullscreen && e.Key == Key.Escape && e.Source is not TextBox)
+        {
+            _suppressNextKeyUp = true;
+            ExitFullscreen();
+            e.Handled = true;
+            return;
+        }
+
         // No reenviar teclas mientras se escribe en el formulario.
         if (e.Source is TextBox || e.Source is Button) return;
-
-        if (_fullscreen)
-        {
-            if (e.Key == Key.Escape)
-            {
-                ExitFullscreen();
-                return;
-            }
-        }
-        else if (MainTabs.SelectedIndex != 0) return;
+        if (!_fullscreen && MainTabs.SelectedIndex != 0) return;
 
         uint code = InputMap.ToEvdev(e.Key);
         if (code != 0) DispatchKey(code, true);
@@ -397,6 +407,12 @@ public partial class MainWindow : Window
 
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {
+        if (_suppressNextKeyUp)
+        {
+            _suppressNextKeyUp = false;
+            return;
+        }
+
         if (e.Source is TextBox || e.Source is Button) return;
         if (!_fullscreen && MainTabs.SelectedIndex != 0) return;
 
@@ -453,7 +469,7 @@ public partial class MainWindow : Window
 
     // ---------- Pantalla completa ----------
 
-    private void OnFullscreenClick(object? sender, RoutedEventArgs e)
+    private void ToggleFullscreen()
     {
         if (_fullscreen)
         {
@@ -466,8 +482,6 @@ public partial class MainWindow : Window
         FullscreenOverlay.IsVisible = true;
         WindowState = WindowState.FullScreen;
     }
-
-    private void OnExitFullscreenClick(object? sender, RoutedEventArgs e) => ExitFullscreen();
 
     private void ExitFullscreen()
     {
@@ -554,7 +568,9 @@ public partial class MainWindow : Window
         _clientStarted = true;
         SetStatus($"Conectando a {RemoteHost}:{ControlPort}...", "Conectando");
 
-        using IDisposable loading = LoadingService.Show($"Conectando a {RemoteHost}:{ControlPort}...");
+        using IDisposable loading = LoadingService.Show($"Conectando a {RemoteHost}:{ControlPort}...", this);
+        //dar un turno al bucle de UI para que el dialogo se mapee antes del await
+        await Task.Yield();
 
         try
         {
@@ -619,4 +635,5 @@ internal sealed class RecentConnectionView
         ? "Conectado ahora"
         : $"Última conexión: {Connection.LastUsed:dd/MM HH:mm}";
     public string SummaryText => $"Token: {Token}  ·  {StatusText}";
+    public string ToolTipText => $"{Host}\nToken: {Token}\n{StatusText}\nDoble clic: conectar";
 }
