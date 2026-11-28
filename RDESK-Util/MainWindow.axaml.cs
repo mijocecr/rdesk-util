@@ -94,7 +94,7 @@ public partial class MainWindow : Window
         bool isHost = ModeHostRadio.IsChecked == true;
 
         HostIpTextBox.IsEnabled = isClient;
-        StartButton.Content = isClient ? "Conectar" : isHost ? "Iniciar host" : "Iniciar captura";
+        UpdateActionButton();
 
         FormHintText.Text = isClient
             ? "Conecta al host por TCP:47890 y recibe el vídeo por UDP:47891. El token debe coincidir."
@@ -107,6 +107,13 @@ public partial class MainWindow : Window
 
     private void OnStartClick(object? sender, RoutedEventArgs e)
     {
+        // Unico boton superior: conecta/inicia o desconecta segun el estado.
+        if (_sessionStarted || _clientStarted)
+        {
+            StopAll();
+            return;
+        }
+
         // Un host anterior puede haber desactivado el preview; aqui se restaura.
         _localPreviewActive = ShowPreview;
 
@@ -132,16 +139,6 @@ public partial class MainWindow : Window
         Token = TokenTextBox.Text?.Trim() ?? "rdesk";
         StopAll();
         StartCapture();
-    }
-
-    private void OnStopClick(object? sender, RoutedEventArgs e) => StopAll();
-
-    private void OnRecentActionClick(object? sender, RoutedEventArgs e)
-    {
-        RecentConnectionView? view = (sender as Button)?.DataContext as RecentConnectionView
-                                     ?? RecentListBox.SelectedItem as RecentConnectionView;
-        if (view != null)
-            ApplyRecent(view, sender, e);
     }
 
     private void OnConnectRecentClick(object? sender, RoutedEventArgs e)
@@ -199,8 +196,17 @@ public partial class MainWindow : Window
     {
         StatusBarText.Text = message;
         StatusText.Text = message;
+        UpdateActionButton();
         _ = state;
         _ = error;
+    }
+
+    private void UpdateActionButton()
+    {
+        bool active = _sessionStarted || _clientStarted;
+        ActionButton.Content = active ? "Desconectar" : "Conectar";
+        ActionButton.Classes.Clear();
+        ActionButton.Classes.Add(active ? "Danger" : "Accent");
     }
 
     private static Avalonia.Media.IBrush RdeskOkBrush =>
@@ -255,8 +261,6 @@ public partial class MainWindow : Window
 
         ScreenView.Source = null;
         StatusText.IsVisible = true;
-        StartButton.IsEnabled = true;
-        StopButton.IsEnabled = false;
         Title = "rdesk-util";
 
         if (!Design.IsDesignMode && RecentListBox != null)
@@ -472,18 +476,15 @@ public partial class MainWindow : Window
                 SetStatus("Captura local activa.", "Activo");
             }
 
-            StartButton.IsEnabled = false;
-            StopButton.IsEnabled = true;
             MainTabs.SelectedIndex = 0;
 
             UpdateExcludedRect();
         }
         catch (Exception ex)
         {
+            _sessionStarted = false;
             AppendLog($"[RDESK-Util] No se pudo iniciar la captura: {ex.Message}");
             SetStatus($"Error de captura: {ex.Message}", "Error", true);
-            StartButton.IsEnabled = true;
-            StopButton.IsEnabled = false;
         }
     }
 
@@ -496,8 +497,6 @@ public partial class MainWindow : Window
 
         _clientStarted = true;
         SetStatus($"Conectando a {RemoteHost}:{ControlPort}...", "Conectando");
-        StartButton.IsEnabled = false;
-        StopButton.IsEnabled = true;
 
         try
         {
@@ -516,10 +515,9 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            _clientStarted = false;
             AppendLog($"[Client] Error: {ex.Message}");
             SetStatus($"Error de conexión: {ex.Message}", "Error", true);
-            StartButton.IsEnabled = true;
-            StopButton.IsEnabled = false;
         }
     }
 
@@ -564,5 +562,5 @@ internal sealed class RecentConnectionView
     public string StatusText => IsActive
         ? "Conectado ahora"
         : $"Última conexión: {Connection.LastUsed:dd/MM HH:mm}";
-    public string ActionText => IsActive ? "Desconectar" : "Conectar";
+    public string SummaryText => $"Token: {Token}  ·  {StatusText}";
 }

@@ -67,6 +67,23 @@
     <Setter Property="Foreground" Value="White" />
   </Style>
 
+  <Style Selector="Button.Danger">
+    <Setter Property="Background" Value="{DynamicResource RdeskRed}" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RdeskRed}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <Style Selector="Button.Danger:pointerover">
+    <Setter Property="Background" Value="#FF6B63" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
+  <Style Selector="Button.Danger:pressed">
+    <Setter Property="Background" Value="#B7352E" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
   <!-- Campos de texto -->
   <Style Selector="TextBox">
     <Setter Property="Background" Value="{DynamicResource RdeskBackground}" />
