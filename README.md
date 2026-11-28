@@ -32,13 +32,17 @@ The application follows the same visual pattern as the other `-Util` projects
   shows host, token, status and the double-click hint.
   Video preview and mouse/keyboard forwarding are on the right; in client mode a
   subtle hint reminds that **Alt+Enter** toggles fullscreen (*Esc* also exits).
+  The shortcut is captured in the tunnel phase, so it works even when a button
+  or text field has the focus.
   Key events are only sent while this tab is active (or in fullscreen) and no
   text field has focus.
 - **Registro**: host/client log (last 200 lines).
 - Starting the host or connecting to one shows the same reference-counted
   loading dialog used by the other `-Util` apps (indeterminate progress bar).
   It is kept visible for at least 700 ms so fast LAN connections do not make it
-  flash and disappear before it is painted.
+  flash and disappear before it is painted. When connecting as a client it stays
+  open after the handshake with *Esperando señal de vídeo...* and only closes on
+  the first decoded frame (or on error/disconnect).
 - The centered status bar text shows `Cerratonix  |  https://github.com/mijocecr`
   when clicked, as in the other `-Util` applications.
 

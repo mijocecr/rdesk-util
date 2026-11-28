@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private bool _fullscreen;
     private bool _suppressNextKeyUp;
     private string? _connectedHost;
+    private IDisposable? _connectingLoading;
 
     public void DisableAutoCapture() => _autoCapture = false;
 
@@ -53,6 +54,10 @@ public partial class MainWindow : Window
         {
             _localPreviewActive = ShowPreview;
             InitializeUi();
+
+            // Tunnel + handledEventsToo: Alt+Enter funciona aunque un control tenga el foco.
+            AddHandler(InputElement.KeyDownEvent, OnGlobalKeyDown, RoutingStrategies.Tunnel, true);
+            AddHandler(InputElement.KeyUpEvent, OnGlobalKeyUp, RoutingStrategies.Tunnel, true);
 
             // Los modos por CLI arrancan solos; el modo local espera a la GUI.
             Opened += async (_, _) =>
@@ -214,6 +219,12 @@ public partial class MainWindow : Window
         ActionButton.Classes.Add(active ? "Danger" : "Accent");
     }
 
+    private void FinishConnectingLoading()
+    {
+        _connectingLoading?.Dispose();
+        _connectingLoading = null;
+    }
+
     private static Avalonia.Media.IBrush RdeskOkBrush =>
         (Avalonia.Media.IBrush)Application.Current!.FindResource("RdeskGreen")!;
 
@@ -244,6 +255,8 @@ public partial class MainWindow : Window
 
     private void StopAll()
     {
+        FinishConnectingLoading();
+
         if (_minimizedByHost)
         {
             WindowState = WindowState.Normal;
@@ -379,24 +392,7 @@ public partial class MainWindow : Window
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        // El atajo debe funcionar aunque el foco este en el boton Conectar.
-        if (e.Source is not TextBox && e.Key == Key.Enter &&
-            e.KeyModifiers.HasFlag(KeyModifiers.Alt))
-        {
-            _suppressNextKeyUp = true;
-            ToggleFullscreen();
-            e.Handled = true;
-            return;
-        }
-
-        if (_fullscreen && e.Key == Key.Escape && e.Source is not TextBox)
-        {
-            _suppressNextKeyUp = true;
-            ExitFullscreen();
-            e.Handled = true;
-            return;
-        }
-
+        // Los atajos se capturan en OnGlobalKeyDown (tunnel, antes del foco).
         // No reenviar teclas mientras se escribe en el formulario.
         if (e.Source is TextBox || e.Source is Button) return;
         if (!_fullscreen && MainTabs.SelectedIndex != 0) return;
@@ -418,6 +414,32 @@ public partial class MainWindow : Window
 
         uint code = InputMap.ToEvdev(e.Key);
         if (code != 0) DispatchKey(code, false);
+    }
+
+    private void OnGlobalKeyDown(object? sender, KeyEventArgs e)
+    {
+        // Tunnel: llega antes de que el control con el foco pueda consumir la tecla.
+        if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+        {
+            _suppressNextKeyUp = true;
+            ToggleFullscreen();
+            e.Handled = true;
+            return;
+        }
+
+        if (_fullscreen && e.Key == Key.Escape)
+        {
+            _suppressNextKeyUp = true;
+            ExitFullscreen();
+            e.Handled = true;
+        }
+    }
+
+    private void OnGlobalKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (!_suppressNextKeyUp) return;
+        _suppressNextKeyUp = false;
+        e.Handled = true;
     }
 
     private void DispatchPointerAbs(double normX, double normY)
@@ -493,9 +515,15 @@ public partial class MainWindow : Window
 
     private void SetFrame(WriteableBitmap bitmap)
     {
+        // El cliente reutiliza el mismo WriteableBitmap: desasignar y volver a
+        // asignar fuerza a Image a generar de nuevo su geometria de render.
+        ScreenView.Source = null;
         ScreenView.Source = bitmap;
         if (_fullscreen)
+        {
+            FullscreenView.Source = null;
             FullscreenView.Source = bitmap;
+        }
         StatusText.IsVisible = false;
         ScreenView.InvalidateVisual();
         if (_fullscreen)
@@ -568,7 +596,8 @@ public partial class MainWindow : Window
         _clientStarted = true;
         SetStatus($"Conectando a {RemoteHost}:{ControlPort}...", "Conectando");
 
-        using IDisposable loading = LoadingService.Show($"Conectando a {RemoteHost}:{ControlPort}...", this);
+        // Se mantiene abierto hasta que llegue el primer frame, no solo hasta el handshake.
+        _connectingLoading = LoadingService.Show($"Conectando a {RemoteHost}:{ControlPort}...", this);
         //dar un turno al bucle de UI para que el dialogo se mapee antes del await
         await Task.Yield();
 
@@ -581,7 +610,8 @@ public partial class MainWindow : Window
 
             _connectedHost = RemoteHost;
             RefreshRecentList(RecentConnections.AddOrUpdate(RemoteHost, Token));
-            SetStatus($"Conectado a {RemoteHost}.", "Conectado");
+            LoadingService.SetMessage($"Conectado a {RemoteHost}. Esperando señal de vídeo...");
+            SetStatus($"Conectado a {RemoteHost}. Esperando señal de vídeo...", "Conectando");
             MainTabs.SelectedIndex = 0;
 
             if (App.InjectTestInput)
@@ -589,6 +619,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            FinishConnectingLoading();
             _clientStarted = false;
             AppendLog($"[Client] Error: {ex.Message}");
             SetStatus($"Error de conexión: {ex.Message}", "Error", true);
@@ -614,6 +645,13 @@ public partial class MainWindow : Window
     private void OnRemoteFrameRendered(WriteableBitmap bitmap)
     {
         Dispatcher.UIThread.VerifyAccess();
+
+        if (_connectingLoading != null)
+        {
+            FinishConnectingLoading();
+            SetStatus($"Conectado a {_connectedHost}.", "Conectado");
+        }
+
         SetFrame(bitmap);
     }
 }
