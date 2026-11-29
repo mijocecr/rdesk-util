@@ -92,6 +92,21 @@ The host requires Wayland, the desktop portal, PipeWire and `libei.so.1` /
 
 ---
 
+## Tailscale
+
+The client can connect to the host's Tailscale address (`100.x.y.z`) instead of
+its LAN IP: type it into the host field and use the same token. The host listens
+on all interfaces, so no extra configuration is needed and the application does
+not touch the firewall. The **Tailscale** card in the header shows the local
+Tailscale address and service state, or *Not installed* when Tailscale is not
+present on the machine.
+
+RDESK‑Util does not encrypt its own traffic. Running it over Tailscale is the
+recommended way to use it outside a trusted LAN, because WireGuard carries the
+video and input stream between the two machines.
+
+---
+
 ## CLI
 
 ```bash
@@ -108,7 +123,8 @@ The host requires Wayland, the desktop portal, PipeWire and `libei.so.1` /
 Host and client must use the same token (default `rdesk`). If they differ, the
 client now reports `Incorrect token on host ...` and the host logs the
 rejection code `0xF1`. Video is JPEG at quality 80; `--fps` accepts 1–60
-(default 24). There is no encryption: use a trusted LAN.
+(default 24). There is no encryption in the protocol: use a trusted LAN or
+connect through Tailscale.
 
 ---
 
@@ -196,12 +212,19 @@ RDESK‑Util is distributed under the **MIT License**. See [LICENSE.txt](LICENSE
 
 ## Project Status
 
-RDESK‑Util is a **newly created tool**. Version 1 is a **proof of concept**: it
-demonstrates real LAN remote control on Linux/Wayland (screen capture through
-the desktop portal and PipeWire, input injection through libei, and a simple
-GUI in the style of the other `-Util` applications). It is intended for
-homelabs and trusted local networks — there is no encryption yet.
+RDESK‑Util is a **Linux-only tool**. The host uses the Wayland desktop portal,
+PipeWire and libei; maintaining a second capture/input backend for another
+operating system is out of scope, so Windows and macOS are not planned.
 
-The goal is to keep improving it; it may become a more professional tool in the
-future as the protocol, packaging and user experience mature. Feedback and
-issues are welcome at <https://github.com/mijocecr/rdesk-util>.
+Version 1 started as a proof of concept. The latest release, **1.1.0**, is a
+bit more stable: the interface is fully in English, the LAN and Tailscale
+status cards refresh off the UI thread, the loading dialog no longer hangs
+while the portal permission prompt is open, a desktop notification announces
+an incoming host connection, and the release uses the same reproducible
+packaging template as the other `-Util` projects. It is intended for homelabs,
+trusted local networks and Tailscale — there is no encryption in the protocol
+itself.
+
+The goal is to keep improving the Linux experience as the protocol, packaging
+and user experience mature. Feedback and issues are welcome at
+<https://github.com/mijocecr/rdesk-util>.
