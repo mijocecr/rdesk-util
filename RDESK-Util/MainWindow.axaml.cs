@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
-using System.Net.Sockets;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -11,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using RDESK_Util.Helpers;
 using RDESK_Util.Services;
 
 namespace RDESK_Util;
@@ -30,6 +31,11 @@ public partial class MainWindow : Window
     private bool _suppressNextKeyUp;
     private string? _connectedHost;
     private IDisposable? _connectingLoading;
+    private IDisposable? _hostWaitingLoading;
+    private DispatcherTimer? _networkStatusTimer;
+    private bool _networkStatusRefreshing;
+    private bool _captureStarting;
+    private bool _stopRequestedDuringStart;
 
     public void DisableAutoCapture() => _autoCapture = false;
 
@@ -52,6 +58,8 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
+        DesktopNotifier.Logger = AppendLog;
+
         if (!Design.IsDesignMode)
         {
             _localPreviewActive = ShowPreview;
@@ -60,6 +68,7 @@ public partial class MainWindow : Window
             // Tunnel + handledEventsToo: Alt+Enter funciona aunque un control tenga el foco.
             AddHandler(InputElement.KeyDownEvent, OnGlobalKeyDown, RoutingStrategies.Tunnel, true);
             AddHandler(InputElement.KeyUpEvent, OnGlobalKeyUp, RoutingStrategies.Tunnel, true);
+            LoadingService.CancelRequested += OnLoadingCancelRequested;
 
             // Los modos por CLI arrancan solos; el modo local espera a la GUI.
             Opened += async (_, _) =>
@@ -72,11 +81,20 @@ public partial class MainWindow : Window
                     StartCapture();
             };
 
+            _networkStatusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+            _networkStatusTimer.Tick += (_, _) => RefreshNetworkStatus();
+            _networkStatusTimer.Start();
+
             PositionChanged += (_, _) => UpdateExcludedRect();
             Resized += (_, _) => UpdateExcludedRect();
         }
 
-        Closed += (_, _) => StopAll();
+        Closed += (_, _) =>
+        {
+            _networkStatusTimer?.Stop();
+            LoadingService.CancelRequested -= OnLoadingCancelRequested;
+            StopAll();
+        };
     }
 
     // ---------- GUI ----------
@@ -91,51 +109,60 @@ public partial class MainWindow : Window
         ModeClientRadio.IsChecked = RunMode == RdeskRunMode.Client;
         TokenTextBox.Text = Token;
         HostIpTextBox.Text = RemoteHost ?? "";
-        UpdateLocalMachineLabel();
+        RefreshNetworkStatus();
 
         RefreshRecentList(RecentConnections.Load());
         UpdateModeUi();
 
-        SetStatus("Listo. Selecciona un modo y pulsa Iniciar.", "Sin conexión");
+        SetStatus("Ready. Select a mode and press Start.", "Disconnected");
     }
 
-    private void UpdateLocalMachineLabel()
+    private void RefreshNetworkStatus()
     {
-        string name = GetLocalHostName();
-        string ip = GetLocalIPv4();
-        LocalMachineText.Text = string.IsNullOrWhiteSpace(ip) ? name : $"{name}\n{ip}";
+        if (_networkStatusRefreshing) return;
+        _networkStatusRefreshing = true;
+        _ = RefreshNetworkStatusAsync();
     }
 
-    private static string GetLocalHostName()
+    private async Task RefreshNetworkStatusAsync()
     {
-        try { return Dns.GetHostName(); }
-        catch { return Environment.MachineName; }
-    }
-
-    private static string GetLocalIPv4()
-    {
-        // Connect() en UDP solo elige la ruta: no envia ningun paquete.
         try
         {
-            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-            socket.Connect(new IPEndPoint(IPAddress.Parse("8.8.8.8"), 65535));
-            if (socket.LocalEndPoint is IPEndPoint ep && ep.Address != IPAddress.Any)
-                return ep.Address.ToString();
-        }
-        catch { }
+            // Ping and `tailscale status` are slow: never run them on the UI thread.
+            var (lan, tailscale) = await Task.Run(
+                () => (NetworkStatusHelper.GetLan(), NetworkStatusHelper.GetTailscale()));
 
-        try
+            if (Dispatcher.UIThread.CheckAccess())
+                ApplyNetworkStatus(lan, tailscale);
+            else
+                Dispatcher.UIThread.Post(() => ApplyNetworkStatus(lan, tailscale));
+        }
+        catch (Exception ex)
         {
-            foreach (IPAddress address in Dns.GetHostAddresses(Dns.GetHostName()))
-            {
-                if (address.AddressFamily == AddressFamily.InterNetwork &&
-                    !IPAddress.IsLoopback(address))
-                    return address.ToString();
-            }
+            Debug.WriteLine($"[NetworkStatus] Refresh failed: {ex.Message}");
         }
-        catch { }
+        finally
+        {
+            _networkStatusRefreshing = false;
+        }
+    }
 
-        return "127.0.0.1";
+    private void ApplyNetworkStatus(LanStatus lan, TailscaleStatus tailscale)
+    {
+        LanStatusDot.Fill = lan.Up ? RdeskOkBrush : RdeskDimBrush;
+        LanInfoText.Text = lan.HostName;
+        LanIpText.Text = string.IsNullOrWhiteSpace(lan.Ip) ? "--" : lan.Ip;
+        ToolTip.SetTip(LanIpText,
+            $"Host: {lan.HostName}\nIP: {lan.Ip}\nStatus: {(lan.Up ? "Connected" : "Disconnected")}");
+        LanLatencyText.Text = lan.LatencyMs is int ms ? $"Latency: {ms} ms" : "Latency: --";
+
+        TailscaleStatusDot.Fill = tailscale.Connected ? RdeskOkBrush : RdeskDimBrush;
+        TailscaleInfoText.Text = tailscale.Installed
+            ? string.IsNullOrWhiteSpace(tailscale.Ip) ? "No address" : tailscale.Ip
+            : "Not installed";
+        TailscaleStateText.Text = tailscale.Connected ? "Connected" : tailscale.State;
+        ToolTip.SetTip(TailscaleInfoText,
+            $"State: {tailscale.State}\nIP: {(string.IsNullOrWhiteSpace(tailscale.Ip) ? "--" : tailscale.Ip)}");
     }
 
     private void UpdateModeUi()
@@ -149,10 +176,10 @@ public partial class MainWindow : Window
         UpdateActionButton();
 
         FormHintText.Text = isClient
-            ? "Conecta al host por TCP:47890 y recibe el vídeo por UDP:47891. El token debe coincidir. Haz clic en el vídeo para escribir en el equipo remoto."
+            ? "Connect to the host over TCP:47890 and receive video over UDP:47891. The token must match. Click the video to type on the remote machine."
             : isHost
-                ? "El host captura y envía vídeo, pero no muestra el espejo local: la ventana se minimiza al iniciar. Restáurala para desconectar."
-                : "El modo local captura y muestra la pantalla sin red. Útil para probar el efecto espejo y los eventos.";
+                ? "The host captures and sends video but shows no local mirror: the window minimizes on start. Restore it to disconnect."
+                : "Local mode captures and displays the screen without a network. Useful for testing the mirror effect and events.";
     }
 
     private void OnModeChanged(object? sender, RoutedEventArgs e) => UpdateModeUi();
@@ -174,7 +201,7 @@ public partial class MainWindow : Window
             string host = HostIpTextBox.Text?.Trim() ?? "";
             if (string.IsNullOrWhiteSpace(host))
             {
-                SetStatus("Escribe la IP del host antes de conectar.", "Error", true);
+                SetStatus("Enter the host IP before connecting.", "Error", true);
                 return;
             }
 
@@ -207,7 +234,7 @@ public partial class MainWindow : Window
         if (view.IsActive)
         {
             StopAll();
-            SetStatus($"Desconectado de {view.Host}.", "Sin conexión");
+            SetStatus($"Disconnected from {view.Host}.", "Disconnected");
             return;
         }
 
@@ -226,7 +253,7 @@ public partial class MainWindow : Window
 
         if (view.IsActive) StopAll();
         RefreshRecentList(RecentConnections.Remove(view.Connection));
-        SetStatus($"Destino {view.Host} eliminado.", "Sin conexión");
+        SetStatus($"Destination {view.Host} removed.", "Disconnected");
     }
 
     private void RefreshRecentList(List<RecentConnection> items)
@@ -256,7 +283,7 @@ public partial class MainWindow : Window
     private void UpdateActionButton()
     {
         bool active = _sessionStarted || _clientStarted;
-        ActionButton.Content = active ? "Desconectar" : "Conectar";
+        ActionButton.Content = active ? "Disconnect" : "Connect";
         ActionButton.Classes.Clear();
         ActionButton.Classes.Add(active ? "Danger" : "Accent");
     }
@@ -287,6 +314,68 @@ public partial class MainWindow : Window
             Dispatcher.UIThread.Post(() => AddLogLine(msg));
     }
 
+    private void OnHostClientConnected(IPEndPoint endpoint)
+    {
+        // The host stays minimized while waiting, so only the loading dialog
+        // tells the user it is still running. Keep it up until authentication.
+        FinishHostWaitingLoading();
+        _ = NotifyHostClientAsync(endpoint);
+    }
+
+    private void FinishHostWaitingLoading()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(FinishHostWaitingLoading);
+            return;
+        }
+
+        _hostWaitingLoading?.Dispose();
+        _hostWaitingLoading = null;
+    }
+
+    private void OnLoadingCancelRequested()
+    {
+        // Escape in the shared loading dialog. Only the minimized host-wait
+        // dialog is cancellable; other operations keep their own flow.
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(OnLoadingCancelRequested);
+            return;
+        }
+
+        if (_hostWaitingLoading == null) return;
+
+        AppendLog("[Host] Cancelled while waiting for a client.");
+        StopAll(); // restores the minimized window and closes the dialog
+        SetStatus("Waiting cancelled. Host stopped.", "Disconnected");
+    }
+
+    private async Task NotifyHostClientAsync(IPEndPoint endpoint)
+    {
+        string ip = endpoint.Address.ToString();
+        string host = await ResolveHostNameAsync(endpoint.Address).ConfigureAwait(false);
+
+        AppendLog($"[Host] Client connected: {host} ({ip})");
+        DesktopNotifier.Show("Client connected", $"Host: {host}\nIP: {ip}");
+    }
+
+    private static async Task<string> ResolveHostNameAsync(IPAddress address)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var entry = await Dns.GetHostEntryAsync(address)
+                .WaitAsync(cts.Token)
+                .ConfigureAwait(false);
+            return string.IsNullOrWhiteSpace(entry.HostName) ? "unknown" : entry.HostName;
+        }
+        catch
+        {
+            return "unknown";
+        }
+    }
+
     private void AddLogLine(string msg)
     {
         if (LogList == null) return;
@@ -298,6 +387,7 @@ public partial class MainWindow : Window
     private void StopAll()
     {
         FinishConnectingLoading();
+        FinishHostWaitingLoading();
 
         if (_minimizedByHost)
         {
@@ -310,11 +400,21 @@ public partial class MainWindow : Window
 
         try { _host?.Dispose(); } catch { }
         try { _client?.Dispose(); } catch { }
-        try { _session?.Dispose(); } catch { }
+
+        if (_captureStarting)
+        {
+            // The native portal negotiation owns the session right now.
+            // Let StartCaptureAsync dispose it as soon as the call returns.
+            _stopRequestedDuringStart = true;
+        }
+        else
+        {
+            try { _session?.Dispose(); } catch { }
+            _session = null;
+        }
 
         _host = null;
         _client = null;
-        _session = null;
         _sessionStarted = false;
         _clientStarted = false;
         _connectedHost = null;
@@ -328,7 +428,7 @@ public partial class MainWindow : Window
         if (!Design.IsDesignMode && RecentListBox != null)
             RefreshRecentList(RecentConnections.Load());
 
-        SetStatus("Detenido.", "Sin conexión");
+        SetStatus("Stopped.", "Disconnected");
     }
 
     // ---------- Captura / red ----------
@@ -535,7 +635,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        AppendLog("[Client] Movimiento inicial de ratón enviado (1 px).");
+        AppendLog("[Client] Initial mouse movement sent (1 px).");
     }
 
     private void DispatchPointerRel(double dx, double dy)
@@ -613,48 +713,77 @@ public partial class MainWindow : Window
             FullscreenView.InvalidateVisual();
     }
 
-    public void StartCapture()
+    public void StartCapture() => _ = StartCaptureAsync();
+
+    private async Task StartCaptureAsync()
     {
         if (Design.IsDesignMode || _sessionStarted || RunMode == RdeskRunMode.Client) return;
         _sessionStarted = true;
-
-        using IDisposable loading = LoadingService.Show(
-            RunMode == RdeskRunMode.Host
-                ? "Iniciando host: negociando captura con el portal..."
-                : "Preparando captura local...");
+        _captureStarting = true;
+        WaylanSession? session = null;
 
         try
         {
+            using IDisposable loading = LoadingService.Show(
+                RunMode == RdeskRunMode.Host
+                    ? "Starting host: negotiating capture with the portal..."
+                    : "Preparing local capture...");
+
             // El host genera frames para la red, pero nunca muestra el espejo local.
             if (RunMode == RdeskRunMode.Host)
                 _localPreviewActive = false;
 
             bool needFrames = _localPreviewActive || RunMode == RdeskRunMode.Host;
-            _session = new WaylanSession { RenderFrames = needFrames };
-            _session.FrameRendered += bitmap =>
+            session = new WaylanSession { RenderFrames = needFrames };
+            _session = session;
+            session.FrameRendered += bitmap =>
             {
                 Dispatcher.UIThread.VerifyAccess();
                 if (_localPreviewActive)
                     SetFrame(bitmap);
             };
-            _session.Start();
+
+            // waylan_core_start runs its own GLib main loop until the user
+            // answers the portal permission dialog. Calling it on the UI
+            // thread froze the loading dialog for the whole negotiation.
+            await Task.Run(() => session!.Start());
+
+            if (_stopRequestedDuringStart)
+            {
+                _stopRequestedDuringStart = false;
+                FinishHostWaitingLoading();
+                try { session.Dispose(); } catch { }
+                if (ReferenceEquals(_session, session)) _session = null;
+                _sessionStarted = false;
+                return;
+            }
 
             if (RunMode == RdeskRunMode.Host)
             {
-                _host = new RdeskHost(_session, ControlPort, VideoPort, Token, MaxFps);
+                _host = new RdeskHost(session, ControlPort, VideoPort, Token, MaxFps);
                 _host.Log += AppendLog;
+                _host.ClientConnected += OnHostClientConnected;
                 _host.Start();
 
                 // Sin preview ni mascara: la ventana no debe tapar el escritorio controlado.
-                _session.ExcludedRect = default;
+                session.ExcludedRect = default;
                 WindowState = WindowState.Minimized;
                 _minimizedByHost = true;
-                SetStatus($"Host activo en TCP:{ControlPort} / UDP:{VideoPort}. Ventana minimizada: restáurala para desconectar.",
-                          "Host activo");
+
+                // Keep a second reference open while the host is minimized: the
+                // startup scope closes after 700 ms, but the user has no main
+                // window to look at until a client authenticates.
+                LoadingService.SetMessage(
+                    $"Waiting for a client on TCP:{ControlPort}... (restore this window to disconnect)");
+                _hostWaitingLoading = LoadingService.Show(
+                    $"Waiting for a client on TCP:{ControlPort}... (restore this window to disconnect)",
+                    this);
+                SetStatus($"Host active on TCP:{ControlPort} / UDP:{VideoPort}. Window minimized: restore it to disconnect.",
+                          "Host active");
             }
             else
             {
-                SetStatus("Captura local activa.", "Activo");
+                SetStatus("Local capture active.", "Active");
             }
 
             MainTabs.SelectedIndex = 0;
@@ -663,9 +792,17 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            FinishHostWaitingLoading();
+            // Portal denied/cancelled: do not leak the native session.
+            try { session?.Dispose(); } catch { }
+            if (ReferenceEquals(_session, session)) _session = null;
             _sessionStarted = false;
-            AppendLog($"[RDESK-Util] No se pudo iniciar la captura: {ex.Message}");
-            SetStatus($"Error de captura: {ex.Message}", "Error", true);
+            AppendLog($"[RDESK-Util] Could not start capture: {ex.Message}");
+            SetStatus($"Capture error: {ex.Message}", "Error", true);
+        }
+        finally
+        {
+            _captureStarting = false;
         }
     }
 
@@ -677,15 +814,16 @@ public partial class MainWindow : Window
             return;
 
         _clientStarted = true;
-        SetStatus($"Conectando a {RemoteHost}:{ControlPort}...", "Conectando");
-
-        // Se mantiene abierto hasta que llegue el primer frame, no solo hasta el handshake.
-        _connectingLoading = LoadingService.Show($"Conectando a {RemoteHost}:{ControlPort}...", this);
-        //dar un turno al bucle de UI para que el dialogo se mapee antes del await
-        await Task.Yield();
+        SetStatus($"Connecting to {RemoteHost}:{ControlPort}...", "Connecting");
 
         try
         {
+            // Keep the dialog open until the first frame, not just the handshake.
+            _connectingLoading = LoadingService.Show(
+                $"Connecting to {RemoteHost}:{ControlPort}...", this);
+            // Give the UI loop a turn so the dialog is mapped before the await.
+            await Task.Yield();
+
             _client = new RdeskClient(RemoteHost, ControlPort, VideoPort, Token);
             _client.Log += AppendLog;
             _client.FrameRendered += OnRemoteFrameRendered;
@@ -694,8 +832,9 @@ public partial class MainWindow : Window
 
             _connectedHost = RemoteHost;
             RefreshRecentList(RecentConnections.AddOrUpdate(RemoteHost, Token));
-            LoadingService.SetMessage($"Conectado a {RemoteHost}. Esperando señal de vídeo...");
-            SetStatus($"Conectado a {RemoteHost}. Esperando señal de vídeo...", "Conectando");
+            string waiting = $"Connected to {RemoteHost}. Waiting for video signal...";
+            LoadingService.SetMessage(waiting);
+            SetStatus(waiting, "Connecting");
             MainTabs.SelectedIndex = 0;
 
             if (App.InjectTestInput)
@@ -706,7 +845,7 @@ public partial class MainWindow : Window
             FinishConnectingLoading();
             _clientStarted = false;
             AppendLog($"[Client] Error: {ex.Message}");
-            SetStatus($"Error de conexión: {ex.Message}", "Error", true);
+            SetStatus($"Connection error: {ex.Message}", "Error", true);
         }
     }
 
@@ -721,7 +860,7 @@ public partial class MainWindow : Window
             _client.SendKey(30, true);
             _client.SendKey(30, false);
             _client.SendScrollDiscrete(0, 120);
-            AppendLog("[Client] Input sintético enviado (abs/button/key/scroll)");
+            AppendLog("[Client] Synthetic input sent (abs/button/key/scroll)");
             await Task.Delay(2000);
         }
     }
@@ -734,7 +873,7 @@ public partial class MainWindow : Window
         if (firstFrame)
         {
             FinishConnectingLoading();
-            SetStatus($"Conectado a {_connectedHost}. Haz clic en la pantalla para escribir.", "Conectado");
+            SetStatus($"Connected to {_connectedHost}. Click the screen to type.", "Connected");
         }
 
         SetFrame(bitmap);
@@ -758,8 +897,8 @@ internal sealed class RecentConnectionView
     public string Host => Connection.Host;
     public string Token => Connection.Token;
     public string StatusText => IsActive
-        ? "Conectado ahora"
-        : $"Última conexión: {Connection.LastUsed:dd/MM HH:mm}";
+        ? "Connected now"
+        : $"Last connection: {Connection.LastUsed:dd/MM HH:mm}";
     public string SummaryText => $"Token: {Token}  ·  {StatusText}";
-    public string ToolTipText => $"{Host}\nToken: {Token}\n{StatusText}\nDoble clic: conectar";
+    public string ToolTipText => $"{Host}\nToken: {Token}\n{StatusText}\nDouble-click: connect";
 }

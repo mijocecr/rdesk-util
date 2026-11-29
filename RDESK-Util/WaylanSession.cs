@@ -31,7 +31,7 @@ public sealed unsafe class WaylanSession : IDisposable
     public int FrameWidth { get; private set; }
     public int FrameHeight { get; private set; }
 
-    public string LastError => _core == IntPtr.Zero ? "(sin sesion)" : WaylanNative.GetLastError(_core);
+    public string LastError => _core == IntPtr.Zero ? "(no session)" : WaylanNative.GetLastError(_core);
 
     // Rectangulo en pixeles del frame capturado que corresponde a nuestra propia ventana.
     // Se pinta negro para evitar el efecto espejo (ventana dentro de ventana).
@@ -41,12 +41,12 @@ public sealed unsafe class WaylanSession : IDisposable
     {
         _core = WaylanNative.waylan_core_create();
         if (_core == IntPtr.Zero)
-            throw new InvalidOperationException("waylan_core_create devolvio puntero nulo.");
+            throw new InvalidOperationException("waylan_core_create returned a null pointer.");
 
         _callbackPin = OnFrame;
         WaylanStatus st = WaylanNative.waylan_core_set_frame_callback(_core, _callbackPin, IntPtr.Zero);
         if (st != WaylanStatus.Ok)
-            throw new InvalidOperationException($"Error al registrar callback ({st}): {WaylanNative.GetLastError(_core)}");
+            throw new InvalidOperationException($"Error registering callback ({st}): {WaylanNative.GetLastError(_core)}");
     }
 
     public uint Capabilities => _core == IntPtr.Zero ? 0 : WaylanNative.waylan_core_get_capabilities(_core);
@@ -56,7 +56,7 @@ public sealed unsafe class WaylanSession : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         WaylanStatus st = WaylanNative.waylan_core_start(_core);
         if (st != WaylanStatus.Ok)
-            throw new InvalidOperationException($"waylan_core_start fallo ({st}): {WaylanNative.GetLastError(_core)}");
+            throw new InvalidOperationException($"waylan_core_start failed ({st}): {WaylanNative.GetLastError(_core)}");
     }
 
     public void Stop()

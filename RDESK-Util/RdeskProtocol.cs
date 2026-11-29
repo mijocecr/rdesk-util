@@ -59,7 +59,7 @@ internal struct RdeskVideoChunkHeader
     public void WriteTo(Span<byte> dst)
     {
         if (dst.Length < SizeInBytes)
-            throw new ArgumentException($"Se requieren al menos {SizeInBytes} bytes.", nameof(dst));
+            throw new ArgumentException($"At least {SizeInBytes} bytes are required.", nameof(dst));
 
         BinaryPrimitives.WriteUInt32LittleEndian(dst[0..4], FrameId);
         BinaryPrimitives.WriteUInt32LittleEndian(dst[4..8], Width);
@@ -101,7 +101,7 @@ internal static class RdeskInputCodec
         const int payloadSize = 18 + RdeskProtocol.TokenBytes;
         int totalSize = FramePrefixBytes + 1 + payloadSize;
         if (dst.Length < totalSize)
-            throw new ArgumentException($"Buffer insuficiente ({totalSize} bytes).", nameof(dst));
+            throw new ArgumentException($"Insufficient buffer ({totalSize} bytes).", nameof(dst));
 
         BinaryPrimitives.WriteUInt32LittleEndian(dst[0..4], (uint)(1 + payloadSize));
         dst[4] = (byte)RdeskMessageType.Hello;
@@ -134,7 +134,7 @@ internal static class RdeskInputCodec
         // 4 (len) + 1 (type) + 8 (x) + 8 (y) = 21 bytes
         const int totalSize = 21;
         if (dst.Length < totalSize)
-            throw new ArgumentException($"Buffer insuficiente ({totalSize} bytes).", nameof(dst));
+            throw new ArgumentException($"Insufficient buffer ({totalSize} bytes).", nameof(dst));
 
         BinaryPrimitives.WriteUInt32LittleEndian(dst[0..4], 17);
         dst[4] = (byte)RdeskMessageType.PointerAbs;
@@ -147,7 +147,7 @@ internal static class RdeskInputCodec
     {
         const int totalSize = 21;
         if (dst.Length < totalSize)
-            throw new ArgumentException($"Buffer insuficiente ({totalSize} bytes).", nameof(dst));
+            throw new ArgumentException($"Insufficient buffer ({totalSize} bytes).", nameof(dst));
 
         BinaryPrimitives.WriteUInt32LittleEndian(dst[0..4], 17);
         dst[4] = (byte)RdeskMessageType.PointerRel;
@@ -161,7 +161,7 @@ internal static class RdeskInputCodec
         // 4 (len) + 1 (type) + 4 (code) + 1 (pressed) = 10 bytes
         const int totalSize = 10;
         if (dst.Length < totalSize)
-            throw new ArgumentException($"Buffer insuficiente ({totalSize} bytes).", nameof(dst));
+            throw new ArgumentException($"Insufficient buffer ({totalSize} bytes).", nameof(dst));
 
         BinaryPrimitives.WriteUInt32LittleEndian(dst[0..4], 6);
         dst[4] = (byte)RdeskMessageType.Button;
@@ -175,7 +175,7 @@ internal static class RdeskInputCodec
         // 4 (len) + 1 (type) + 4 (stepX) + 4 (stepY) = 13 bytes
         const int totalSize = 13;
         if (dst.Length < totalSize)
-            throw new ArgumentException($"Buffer insuficiente ({totalSize} bytes).", nameof(dst));
+            throw new ArgumentException($"Insufficient buffer ({totalSize} bytes).", nameof(dst));
 
         BinaryPrimitives.WriteUInt32LittleEndian(dst[0..4], 9);
         dst[4] = (byte)RdeskMessageType.ScrollDiscrete;
@@ -188,7 +188,7 @@ internal static class RdeskInputCodec
     {
         const int totalSize = 10;
         if (dst.Length < totalSize)
-            throw new ArgumentException($"Buffer insuficiente ({totalSize} bytes).", nameof(dst));
+            throw new ArgumentException($"Insufficient buffer ({totalSize} bytes).", nameof(dst));
 
         BinaryPrimitives.WriteUInt32LittleEndian(dst[0..4], 6);
         dst[4] = (byte)RdeskMessageType.Key;

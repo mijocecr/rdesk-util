@@ -1,7 +1,7 @@
-# Origen de `libwaylan_core.so`
+# Source of `libwaylan_core.so`
 
-`waylan-core-src.tar.gz` contiene el código fuente de la librería nativa usada
-por RDESK-Util para capturar la pantalla (PipeWire/portal) e inyectar eventos
+`waylan-core-src.tar.gz` contains the source code of the native library used by
+RDESK-Util to capture the screen (PipeWire/portal) and inject events
 (libei/EIS):
 
 ```text
@@ -10,15 +10,15 @@ waylan_core.h
 test_core.c
 ```
 
-## Extraer
+## Extract
 
 ```bash
 mkdir -p waylan-core && tar -xzf waylan-core-src.tar.gz -C waylan-core
 ```
 
-## Compilar
+## Build
 
-Dependencias (Debian/Arch, nombres equivalentes):
+Dependencies (Debian/Arch, equivalent names):
 
 - `libei-1.0-dev`, `libeis-1.0-dev`, `libpipewire-0.3-dev`, `libspa-0.2-dev`
 - `libglib2.0-dev` (pkg-config `gio-2.0`)
@@ -30,6 +30,6 @@ gcc -shared -fPIC -Wall -Wextra -O2 -o libwaylan_core.so waylan_core.c \
     $(pkg-config --cflags --libs gio-2.0 libei-1.0 libpipewire-0.3 libspa-0.2)
 ```
 
-Copia el resultado a `RDESK-Util/Libraries/libwaylan_core.so`. El proyecto lo
-incluye como `Link="libwaylan_core.so"` y lo copia al directorio de salida.
-Trazas opcionales: `WAYLAN_CORE_DEBUG=1`.
+Copy the result to `RDESK-Util/Libraries/libwaylan_core.so`. The project includes
+it as `Link="libwaylan_core.so"` and copies it to the output directory.
+Optional traces: `WAYLAN_CORE_DEBUG=1`.

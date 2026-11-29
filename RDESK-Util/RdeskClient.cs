@@ -52,7 +52,7 @@ public sealed class RdeskClient : IDisposable
         string token = "rdesk")
     {
         if (string.IsNullOrWhiteSpace(host))
-            throw new ArgumentException("El host no puede estar vacío.", nameof(host));
+            throw new ArgumentException("Host cannot be empty.", nameof(host));
 
         _host = host;
         _controlPort = controlPort;
@@ -87,7 +87,7 @@ public sealed class RdeskClient : IDisposable
         await SendHelloAndReadServerHelloAsync(_tcpStream, _cts.Token).ConfigureAwait(false);
 
         _udpLoopTask = Task.Run(() => ReceiveVideoLoopAsync(_cts.Token));
-        EmitLog($"Conectado a {_host} (TCP:{_controlPort}, UDP:{_videoPort}).");
+        EmitLog($"Connected to {_host} (TCP:{_controlPort}, UDP:{_videoPort}).");
     }
 
     private async Task SendHelloAndReadServerHelloAsync(NetworkStream stream, CancellationToken ct)
@@ -113,36 +113,36 @@ public sealed class RdeskClient : IDisposable
             {
                 case RdeskRejectReason.TokenMismatch:
                     throw new InvalidOperationException(
-                        $"Token incorrecto en el host {_host}. Ajusta el token en el equipo controlado y reinicia el host.");
+                        $"Incorrect token on host {_host}. Adjust the token on the controlled machine and restart the host.");
                 case RdeskRejectReason.VersionMismatch:
                     throw new InvalidOperationException(
-                        $"Versión de protocolo incompatible con el host {_host}.");
+                        $"Incompatible protocol version with host {_host}.");
                 case RdeskRejectReason.BadHello:
                     throw new InvalidOperationException(
-                        $"El host {_host} rechazó el Hello (formato inválido).");
+                        $"Host {_host} rejected the Hello (invalid format).");
                 default:
-                    throw new InvalidOperationException("El host cerró la conexión durante el handshake.");
+                    throw new InvalidOperationException("Host closed the connection during the handshake.");
             }
         }
 
         uint msgLen = BinaryPrimitives.ReadUInt32LittleEndian(lenBuf);
         if (msgLen < 19 + RdeskProtocol.TokenBytes || msgLen > 4096)
-            throw new InvalidOperationException($"Respuesta Hello inválida ({msgLen} bytes).");
+            throw new InvalidOperationException($"Invalid Hello response ({msgLen} bytes).");
 
         byte[] payload = ArrayPool<byte>.Shared.Rent((int)msgLen);
         try
         {
             if (!await ReadExactAsync(stream, payload.AsMemory(0, (int)msgLen), ct).ConfigureAwait(false))
-                throw new InvalidOperationException("Lectura incompleta del Hello del host.");
+                throw new InvalidOperationException("Incomplete read of the host Hello.");
 
             if ((RdeskMessageType)payload[0] != RdeskMessageType.Hello)
-                throw new InvalidOperationException("Se esperaba un mensaje Hello del host.");
+                throw new InvalidOperationException("Expected a Hello message from the host.");
 
             ReadOnlySpan<byte> data = payload.AsSpan(1, (int)msgLen - 1);
             uint magic = BinaryPrimitives.ReadUInt32LittleEndian(data[0..4]);
             byte ver = data[4];
             if (magic != RdeskProtocol.Magic || ver != RdeskProtocol.Version)
-                throw new InvalidOperationException($"Protocolo incompatible (magic=0x{magic:X8}, ver={ver}).");
+                throw new InvalidOperationException($"Incompatible protocol (magic=0x{magic:X8}, ver={ver}).");
 
             // Payload: magic[0..4] ver[4] role[5] width[6..10] height[10..14] caps[14..18]
             RemoteWidth = BinaryPrimitives.ReadUInt32LittleEndian(data[6..10]);
@@ -152,7 +152,7 @@ public sealed class RdeskClient : IDisposable
             // Verificacion mutua del token compartido.
             string serverToken = RdeskInputCodec.ReadToken(data[18..(18 + RdeskProtocol.TokenBytes)]);
             if (!string.Equals(serverToken, _token, StringComparison.Ordinal))
-                throw new InvalidOperationException("Token del host incorrecto.");
+                throw new InvalidOperationException("Incorrect host token.");
 
             EmitLog($"Handshake OK: {RemoteWidth}x{RemoteHeight}, caps=0x{RemoteCapabilities:X}");
         }
@@ -233,7 +233,7 @@ public sealed class RdeskClient : IDisposable
                 if (!_loggedDimensions)
                 {
                     _loggedDimensions = true;
-                    EmitLog($"Dimensiones remotas: {hdr.Width}x{hdr.Height}");
+                    EmitLog($"Remote dimensions: {hdr.Width}x{hdr.Height}");
                 }
                 _currentWidth = (int)hdr.Width;
                 _currentHeight = (int)hdr.Height;
@@ -265,7 +265,7 @@ public sealed class RdeskClient : IDisposable
                     _lastDisplayedFrameId = _currentFrameId;
                     FramesReceived++;
                     if (FramesReceived % 60 == 0)
-                        EmitLog($"Frames recibidos: {FramesReceived}");
+                        EmitLog($"Frames received: {FramesReceived}");
                     completedJpeg = new byte[_currentFrameBytes];
                     Buffer.BlockCopy(_frameBuffer, 0, completedJpeg, 0, _currentFrameBytes);
                     completedW = _currentWidth;
@@ -350,7 +350,7 @@ public sealed class RdeskClient : IDisposable
             }
             catch (Exception ex)
             {
-                EmitLog($"Error enviando entrada TCP: {ex.Message}");
+                EmitLog($"Error sending TCP input: {ex.Message}");
             }
             finally
             {

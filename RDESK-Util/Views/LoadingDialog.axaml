@@ -10,7 +10,8 @@
         TransparencyLevelHint="AcrylicBlur, Blur, Transparent"
         WindowDecorations="None"
         ShowInTaskbar="False"
-        Topmost="True">
+        Topmost="False"
+        KeyDown="OnKeyDown">
 
     <!-- Overlay oscuro, igual que en los otros -Util -->
     <Border Background="#AA000000">
@@ -26,7 +27,7 @@
 
             <StackPanel Spacing="16" HorizontalAlignment="Center">
                 <TextBlock x:Name="MessageText"
-                           Text="Conectando..."
+                           Text="Connecting..."
                            FontSize="16"
                            FontWeight="SemiBold"
                            TextAlignment="Center"

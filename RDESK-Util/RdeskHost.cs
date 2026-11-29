@@ -55,6 +55,12 @@ public sealed class RdeskHost : IDisposable
 
     public event Action<string>? Log;
 
+    /// <summary>
+    /// Raised after a client passes token validation. The payload is the
+    /// authenticated client's TCP endpoint.
+    /// </summary>
+    public event Action<IPEndPoint>? ClientConnected;
+
     public void Start()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -68,7 +74,7 @@ public sealed class RdeskHost : IDisposable
         _session.FrameRendered += OnFrameRendered;
         _acceptLoopTask = Task.Run(() => AcceptClientsLoopAsync(_cts.Token));
 
-        EmitLog($"Host escuchando en TCP:{_controlPort} y UDP:{_videoPort}.");
+        EmitLog($"Host listening on TCP:{_controlPort} and UDP:{_videoPort}.");
     }
 
     private async Task AcceptClientsLoopAsync(CancellationToken ct)
@@ -81,7 +87,7 @@ public sealed class RdeskHost : IDisposable
                 client.NoDelay = true;
 
                 if (client.Client.RemoteEndPoint is IPEndPoint remoteEp)
-                    EmitLog($"Conexion TCP desde {remoteEp.Address}:{remoteEp.Port} (pendiente de token).");
+                    EmitLog($"TCP connection from {remoteEp.Address}:{remoteEp.Port} (awaiting token).");
 
                 _ = Task.Run(() => HandleClientAsync(client, ct), ct);
             }
@@ -91,7 +97,7 @@ public sealed class RdeskHost : IDisposable
             }
             catch (Exception ex)
             {
-                EmitLog($"Error aceptando cliente TCP: {ex.Message}");
+                EmitLog($"Error accepting TCP client: {ex.Message}");
             }
         }
     }
@@ -112,7 +118,7 @@ public sealed class RdeskHost : IDisposable
                 uint msgLen = BinaryPrimitives.ReadUInt32LittleEndian(lenBuf);
                 if (msgLen == 0 || msgLen > 1024 * 64)
                 {
-                    EmitLog($"Longitud de mensaje TCP inválida: {msgLen}");
+                    EmitLog($"Invalid TCP message length: {msgLen}");
                     break;
                 }
 
@@ -139,7 +145,7 @@ public sealed class RdeskHost : IDisposable
                 _clientVideoEndpoint = null;
         }
 
-        EmitLog("Sesión TCP de cliente cerrada.");
+        EmitLog("Client TCP session closed.");
     }
 
     private void ProcessMessage(NetworkStream stream, IPEndPoint? remoteEp, ReadOnlySpan<byte> frame)
@@ -206,7 +212,7 @@ public sealed class RdeskHost : IDisposable
     {
         if (data.Length < 18 + RdeskProtocol.TokenBytes)
         {
-            RejectHandshake(stream, "Hello demasiado corto.", RdeskRejectReason.BadHello);
+            RejectHandshake(stream, "Hello too short.", RdeskRejectReason.BadHello);
             return;
         }
 
@@ -214,7 +220,7 @@ public sealed class RdeskHost : IDisposable
         byte ver = data[4];
         if (magic != RdeskProtocol.Magic || ver != RdeskProtocol.Version)
         {
-            RejectHandshake(stream, $"Handshake rechazado (magic=0x{magic:X8}, ver={ver}).",
+            RejectHandshake(stream, $"Handshake rejected (magic=0x{magic:X8}, ver={ver}).",
                             RdeskRejectReason.VersionMismatch);
             return;
         }
@@ -223,7 +229,7 @@ public sealed class RdeskHost : IDisposable
         string clientToken = RdeskInputCodec.ReadToken(data[18..(18 + RdeskProtocol.TokenBytes)]);
         if (!string.Equals(clientToken, _token, StringComparison.Ordinal))
         {
-            RejectHandshake(stream, "Handshake rechazado: token incorrecto.",
+            RejectHandshake(stream, "Handshake rejected: incorrect token.",
                             RdeskRejectReason.TokenMismatch);
             return;
         }
@@ -235,7 +241,8 @@ public sealed class RdeskHost : IDisposable
             {
                 _clientVideoEndpoint = new IPEndPoint(remoteEp.Address, _videoPort);
             }
-            EmitLog($"Cliente autenticado desde {remoteEp.Address}.");
+            EmitLog($"Client authenticated from {remoteEp.Address}.");
+            ClientConnected?.Invoke(remoteEp);
         }
 
         uint w, h;
@@ -353,7 +360,7 @@ public sealed class RdeskHost : IDisposable
                 offset += payloadLen;
             }
 
-            LogInput("jpeg", $"JPEG {frameBytes / 1024} KB -> {chunkCount} paquetes UDP");
+            LogInput("jpeg", $"JPEG {frameBytes / 1024} KB -> {chunkCount} UDP packets");
         }
         catch (SocketException)
         {

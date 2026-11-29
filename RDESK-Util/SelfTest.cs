@@ -9,7 +9,7 @@ internal static class SelfTest
 {
     public static int Run()
     {
-        Console.WriteLine("[self-test] Iniciando sesion (acepta el dialogo del portal)...");
+        Console.WriteLine("[self-test] Starting session (accept the portal dialog)...");
 
         using var session = new WaylanSession
         {
@@ -23,7 +23,7 @@ internal static class SelfTest
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"[self-test] No se pudo iniciar: {ex.Message}");
+            Console.Error.WriteLine($"[self-test] Could not start: {ex.Message}");
             return 1;
         }
 
@@ -32,8 +32,8 @@ internal static class SelfTest
             Thread.Sleep(250);
 
         WaylanCapabilities caps = (WaylanCapabilities)session.Capabilities;
-        Console.WriteLine($"[self-test] Frames recibidos: {session.FrameCount}");
-        Console.WriteLine($"[self-test] Capacidades: 0x{(uint)caps:X} " +
+        Console.WriteLine($"[self-test] Frames received: {session.FrameCount}");
+        Console.WriteLine($"[self-test] Capabilities: 0x{(uint)caps:X} " +
                           $"(rel={caps.HasFlag(WaylanCapabilities.PointerRel)}, " +
                           $"abs={caps.HasFlag(WaylanCapabilities.PointerAbs)}, " +
                           $"kbd={caps.HasFlag(WaylanCapabilities.Keyboard)})");
@@ -54,8 +54,8 @@ internal static class SelfTest
             ok &= Check("motion_rel(10, 0)", session.SendPointerRel(10, 0));
 
         Console.WriteLine(ok
-            ? "[self-test] RESULTADO: OK - captura y eventos funcionan."
-            : $"[self-test] RESULTADO: FALLO - {session.LastError}");
+            ? "[self-test] RESULT: OK - capture and events work."
+            : $"[self-test] RESULT: FAILURE - {session.LastError}");
         return ok ? 0 : 1;
     }
 

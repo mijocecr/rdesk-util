@@ -173,4 +173,13 @@
     <Setter Property="Padding" Value="12,4" />
   </Style>
 
+  <!-- Tarjetas compactas de estado de red en la cabecera -->
+  <Style Selector="Border.StatusCard">
+    <Setter Property="Background" Value="{DynamicResource RdeskCard}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RdeskBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="10,7" />
+  </Style>
+
 </Styles>

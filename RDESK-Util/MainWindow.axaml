@@ -21,39 +21,91 @@
                 DockPanel.Dock="Top"
                 Classes="StatusBar"
                 BorderThickness="0,0,0,1">
-            <!-- Las columnas laterales iguales mantienen el titulo centrado. -->
-            <Grid ColumnDefinitions="*,Auto,*" VerticalAlignment="Center">
-                <StackPanel Grid.Column="1" HorizontalAlignment="Center">
-                    <TextBlock Text="Administración de equipos en red"
-                               FontSize="20"
+            <!-- Cuatro columnas: el titulo se centra en las dos de la izquierda
+                 y cada tarjeta ocupa una de las dos de la derecha. -->
+            <Grid ColumnDefinitions="*,*,Auto,Auto"
+                  ColumnSpacing="8"
+                  Margin="0,0,12,0"
+                  VerticalAlignment="Center">
+                <StackPanel Grid.Column="0" Grid.ColumnSpan="2"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
+                    <TextBlock Text="Network computer administration"
+                               FontSize="26"
                                FontWeight="Bold"
                                TextAlignment="Center"
                                TextWrapping="Wrap" />
-                    <TextBlock Text="Control remoto sobre Wayland / EIS"
+                    <TextBlock Text="Remote control over Wayland / EIS"
                                Classes="Subtitle"
                                TextAlignment="Center" />
                 </StackPanel>
-                <StackPanel Grid.Column="2"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            Margin="12,0,0,0">
-                    <TextBlock Text="Este equipo"
-                               Classes="Subtitle"
-                               TextAlignment="Right" />
-                    <TextBlock x:Name="LocalMachineText"
-                               Text="detectando..."
-                               Classes="Subtitle"
-                               TextAlignment="Right"
-                               TextWrapping="Wrap"
-                               ToolTip.Tip="Nombre e IP de este equipo en la LAN" />
-                </StackPanel>
+                <Border Grid.Column="2" Classes="StatusCard" MinWidth="176"
+                        ToolTip.Tip="Local network status and gateway latency">
+                    <StackPanel Spacing="2" HorizontalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                            <Ellipse x:Name="LanStatusDot"
+                                     Width="10" Height="10"
+                                     VerticalAlignment="Center"
+                                     Fill="{DynamicResource RdeskTextDim}" />
+                            <TextBlock Text="LAN"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock x:Name="LanInfoText"
+                                   Classes="Subtitle"
+                                   Text="detecting..."
+                                   HorizontalAlignment="Center"
+                                   TextAlignment="Center" />
+                        <TextBlock x:Name="LanIpText"
+                                   Text="--"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource RdeskText}"
+                                   HorizontalAlignment="Center"
+                                   TextAlignment="Center" />
+                        <TextBlock x:Name="LanLatencyText"
+                                   Classes="Subtitle"
+                                   Text="Latency: --"
+                                   HorizontalAlignment="Center"
+                                   TextAlignment="Center" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="3" Classes="StatusCard" MinWidth="176"
+                        ToolTip.Tip="Tailscale service status and address">
+                    <StackPanel Spacing="2" HorizontalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                            <Ellipse x:Name="TailscaleStatusDot"
+                                     Width="10" Height="10"
+                                     VerticalAlignment="Center"
+                                     Fill="{DynamicResource RdeskTextDim}" />
+                            <TextBlock Text="Tailscale"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock x:Name="TailscaleInfoText"
+                                   Text="detecting..."
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource RdeskText}"
+                                   HorizontalAlignment="Center"
+                                   TextAlignment="Center" />
+                        <TextBlock x:Name="TailscaleStateText"
+                                   Classes="Subtitle"
+                                   Text="Checking..."
+                                   HorizontalAlignment="Center"
+                                   TextAlignment="Center" />
+                    </StackPanel>
+                </Border>
             </Grid>
         </Border>
 
         <!-- BARRA DE CONEXION (visible en todas las pestañas) -->
         <Border x:Name="ConnectionBar" DockPanel.Dock="Top" Classes="StatusBar" BorderThickness="0,0,0,1" Padding="12,8">
             <Grid RowDefinitions="Auto,Auto"
-                  ColumnDefinitions="Auto,*,Auto"
+                  ColumnDefinitions="Auto,320"
+                  HorizontalAlignment="Center"
                   RowSpacing="6"
                   ColumnSpacing="10"
                   VerticalAlignment="Center">
@@ -61,21 +113,25 @@
                 <TextBlock Grid.Row="0" Grid.Column="0"
                            Text="Host / IP"
                            VerticalAlignment="Center" />
-                <TextBox Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2"
+                <TextBox Grid.Row="0" Grid.Column="1"
                          x:Name="HostIpTextBox"
-                         PlaceholderText="192.168.1.50" />
+                         PlaceholderText="Enter the host IP address or hostname"
+                         ToolTip.Tip="Address of the controlled machine (host)" />
 
                 <TextBlock Grid.Row="1" Grid.Column="0"
                            Text="Token"
                            VerticalAlignment="Center" />
                 <TextBox Grid.Row="1" Grid.Column="1"
                          x:Name="TokenTextBox"
+                         Width="140"
+                         HorizontalAlignment="Left"
                          Text="rdesk" />
-                <Button Grid.Row="1" Grid.Column="2"
+                <Button Grid.Row="1" Grid.Column="1"
                         x:Name="ActionButton"
-                        Content="Conectar"
+                        Content="Connect"
                         Classes="Accent"
                         MinWidth="120"
+                        HorizontalAlignment="Right"
                         Click="OnStartClick" />
 
             </Grid>
@@ -84,8 +140,8 @@
         <!-- BARRA DE ESTADO -->
         <Border x:Name="StatusBarArea" DockPanel.Dock="Bottom" Classes="StatusBar">
             <TextBlock x:Name="StatusBarText"
-                       Text="Listo."
-                       FontSize="12"
+                       Text="Ready."
+                       FontSize="13"
                        Foreground="{DynamicResource RdeskTextDim}"
                        HorizontalAlignment="Stretch"
                        TextAlignment="Center"
@@ -98,7 +154,7 @@
         <TabControl x:Name="MainTabs">
 
             <!-- CONEXION + PANTALLA -->
-            <TabItem Header="Conexión / Pantalla">
+            <TabItem Header="Connection / Screen">
                 <Grid ColumnDefinitions="460,*" Margin="16">
 
                     <!-- Panel izquierdo: modo y conexiones rapidas -->
@@ -106,15 +162,15 @@
 
                         <Border Classes="Card" DockPanel.Dock="Top">
                             <StackPanel Spacing="12">
-                                <TextBlock Text="Modo"
+                                <TextBlock Text="Mode"
                                            Classes="SectionTitle" />
                                 <StackPanel Spacing="6">
                                     <RadioButton x:Name="ModeHostRadio"
-                                                 Content="Host (equipo controlado)"
+                                                 Content="Host (controlled machine)"
                                                  GroupName="RdeskMode"
                                                  Click="OnModeChanged" />
                                     <RadioButton x:Name="ModeClientRadio"
-                                                 Content="Cliente (este equipo controla)"
+                                                 Content="Client (this machine controls)"
                                                  GroupName="RdeskMode"
                                                  IsChecked="True"
                                                  Click="OnModeChanged" />
@@ -124,21 +180,21 @@
                                            Classes="Subtitle"
                                            TextWrapping="Wrap"
                                            Margin="0,8,0,0"
-                                           Text="El modo local captura y muestra la pantalla sin red. Host y cliente deben usar el mismo token." />
+                                           Text="Local mode captures and displays the screen without a network. Host and client must use the same token." />
                             </StackPanel>
                         </Border>
 
                         <Border Classes="Card" Margin="0,16,0,0">
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Top"
-                                           Text="Conexiones rápidas"
+                                           Text="Quick connections"
                                            Classes="SectionTitle"
                                            Margin="0,0,0,10" />
 
                                 <TextBlock x:Name="RecentEmptyText"
                                            DockPanel.Dock="Top"
                                            Classes="Subtitle"
-                                           Text="Aún no hay destinos. Conéctate a un host y aparecerán aquí."
+                                           Text="No destinations yet. Connect to a host and they will appear here."
                                            TextWrapping="Wrap"
                                            Margin="0,8,0,0" />
 
@@ -164,10 +220,10 @@
                                                                    TextWrapping="Wrap" />
                                                     </StackPanel>
                                                     <Button Grid.Column="1"
-                                                            Content="Quitar"
+                                                            Content="Remove"
                                                             MinWidth="70"
                                                             VerticalAlignment="Center"
-                                                            ToolTip.Tip="Quitar este destino de la lista"
+                                                            ToolTip.Tip="Remove this destination from the list"
                                                             Click="OnRemoveRecentClick" />
                                                 </Grid>
                                             </Border>
@@ -193,7 +249,7 @@
                                    PointerReleased="OnPointerReleased"
                                    PointerWheelChanged="OnPointerWheel" />
                              <TextBlock x:Name="FullscreenHintText"
-                                        Text="Alt+Enter · pantalla completa"
+                                        Text="Alt+Enter · fullscreen"
                                         HorizontalAlignment="Right"
                                         VerticalAlignment="Bottom"
                                         Margin="10,0,10,6"
@@ -201,7 +257,7 @@
                                         Opacity="0.45"
                                         IsHitTestVisible="False" />
                             <TextBlock x:Name="StatusText"
-                                       Text="Sin captura. Elige un modo y pulsa Conectar."
+                                       Text="No capture. Choose a mode and press Connect."
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center"
                                        TextWrapping="Wrap"
@@ -214,7 +270,7 @@
             </TabItem>
 
             <!-- REGISTRO -->
-            <TabItem Header="Registro">
+            <TabItem Header="Log">
                 <Border Classes="Card" Margin="16">
                     <ListBox x:Name="LogList" />
                 </Border>
@@ -236,7 +292,7 @@
                    PointerPressed="OnPointerPressed"
                    PointerReleased="OnPointerReleased"
                    PointerWheelChanged="OnPointerWheel" />
-            <TextBlock Text="Alt+Enter · salir"
+            <TextBlock Text="Alt+Enter · exit"
                        HorizontalAlignment="Right"
                        VerticalAlignment="Top"
                        Margin="14"

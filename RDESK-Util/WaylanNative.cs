@@ -85,6 +85,6 @@ internal static class WaylanNative
     internal static string GetLastError(IntPtr core)
     {
         IntPtr ptr = waylan_core_last_error(core);
-        return ptr == IntPtr.Zero ? "Error desconocido" : (Marshal.PtrToStringUTF8(ptr) ?? "Error desconocido");
+        return ptr == IntPtr.Zero ? "Unknown error" : (Marshal.PtrToStringUTF8(ptr) ?? "Unknown error");
     }
 }

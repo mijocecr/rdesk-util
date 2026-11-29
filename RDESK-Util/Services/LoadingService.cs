@@ -21,27 +21,61 @@ public static class LoadingService
     private static int _references;
     private static DateTime _openedAt;
 
+    /// <summary>Escape pressed in the shared loading dialog.</summary>
+    public static event Action? CancelRequested;
+
     public static IDisposable Show(string message, Window? owner = null)
     {
+        Dispatcher.UIThread.VerifyAccess();
+
         lock (Sync)
         {
-            _references++;
-
             if (_dialog == null)
             {
-                _dialog = new LoadingDialog(message);
-                _openedAt = DateTime.UtcNow;
+                var dialog = new LoadingDialog(message);
+                dialog.CancelRequested += () => CancelRequested?.Invoke();
+                try
+                {
+                    // Avalonia refuses an invisible owner. In headless/no-preview
+                    // mode the MainWindow exists but was never shown. When the
+                    // host is minimized, show the dialog without an owner but at
+                    // its center so it stays visible instead of being minimized
+                    // together with the main window.
+                    if (owner is { IsVisible: true } && owner.WindowState != WindowState.Minimized)
+                    {
+                        dialog.Show(owner);
+                    }
+                    else
+                    {
+                        if (owner is { IsVisible: true } &&
+                            owner.Screens.ScreenFromWindow(owner) is { } screen)
+                        {
+                            dialog.WindowStartupLocation = WindowStartupLocation.Manual;
+                            dialog.Position = new Avalonia.PixelPoint(
+                                screen.Bounds.X + (screen.Bounds.Width - (int)dialog.Width) / 2,
+                                screen.Bounds.Y + (screen.Bounds.Height - (int)dialog.Height) / 2);
+                        }
+                        dialog.Show();
+                    }
 
-                if (owner != null && owner.WindowState != WindowState.Minimized)
-                    _dialog.Show(owner);
-                else
-                    _dialog.Show();
+                    dialog.SetMessage(message);
+                }
+                catch
+                {
+                    dialog.Close();
+                    throw;
+                }
 
-                //dar un turno al layout antes de bloquear el hilo de UI (portal)
-                Dispatcher.UIThread.RunJobs();
+                _dialog = dialog;
             }
 
+            // MinimumVisibleMs applies to every operation that reuses the dialog.
+            _openedAt = DateTime.UtcNow;
             _dialog.SetMessage(message);
+
+            // Take the reference only after the dialog is fully usable: an
+            // exception before this point must not leak a permanent reference.
+            _references++;
         }
 
         return new LoadingScope(Release);
@@ -49,12 +83,24 @@ public static class LoadingService
 
     public static void SetMessage(string message)
     {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => SetMessage(message));
+            return;
+        }
+
         lock (Sync)
             _dialog?.SetMessage(message);
     }
 
     private static void Release()
     {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(Release);
+            return;
+        }
+
         int remainingMs;
         lock (Sync)
         {
@@ -81,9 +127,11 @@ public static class LoadingService
 
     private static void CloseIfIdle()
     {
+        Dispatcher.UIThread.VerifyAccess();
+
         lock (Sync)
         {
-            // Si mientras tanto empezó otra operación, no cerramos su diálogo.
+            // If another operation started meanwhile, do not close its dialog.
             if (_references != 0)
                 return;
 
