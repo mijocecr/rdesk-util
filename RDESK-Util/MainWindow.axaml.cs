@@ -114,7 +114,7 @@ public partial class MainWindow : Window
         RefreshRecentList(RecentConnections.Load());
         UpdateModeUi();
 
-        SetStatus("Ready. Select a mode and press Start.", "Disconnected");
+        SetStatus("Ready. Select a mode and press Connect.", "Disconnected");
     }
 
     private void RefreshNetworkStatus()
