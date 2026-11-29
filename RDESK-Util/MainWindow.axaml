@@ -3,6 +3,7 @@
         xmlns:local="using:RDESK_Util"
         x:Class="RDESK_Util.MainWindow"
         Title="rdesk-util"
+        Icon="/Assets/rdesk-util.png"
         Width="1120"
         Height="720"
         MinWidth="900"

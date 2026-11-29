@@ -19,6 +19,7 @@
     </ItemGroup>
 
     <ItemGroup>
+      <AvaloniaResource Include="Assets\**" />
       <None Include="Libraries/libwaylan_core.so" Link="libwaylan_core.so" CopyToOutputDirectory="PreserveNewest" />
       <None Include="Native/waylan-core-src.tar.gz" Link="waylan-core-src.tar.gz" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
