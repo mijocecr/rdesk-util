@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Bidirectional clipboard synchronization over the TCP control channel: text,
+  PNG images and files. Enabled automatically when the portal grants clipboard
+  access to the host session and the client advertises support.
+- Clipboard capability bit added to the v2 Hello without changing the wire
+  version, so older peers keep working with screen sharing and input only.
+
 ## 1.1.0 (2026-11-29)
 
 - Full English UI and logs.

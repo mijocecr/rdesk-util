@@ -1,6 +1,7 @@
 namespace RDESK_Util;
 
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Media.Imaging;
@@ -14,6 +15,8 @@ public sealed unsafe class WaylanSession : IDisposable
     private readonly object _lock = new();
     private IntPtr _core;
     private WaylanFrameCallback? _callbackPin;
+    private WaylanClipboardOwnerChangedCallback? _clipboardOwnerCallbackPin;
+    private WaylanClipboardTransferCallback? _clipboardTransferCallbackPin;
     private byte[] _staging = Array.Empty<byte>();
     private int _width;
     private int _height;
@@ -24,6 +27,10 @@ public sealed unsafe class WaylanSession : IDisposable
     private bool _disposed;
 
     public event Action<WriteableBitmap>? FrameRendered;
+
+    // Raised on native/portal threads: subscribers must marshal to their own context.
+    public event Action<string[], bool>? ClipboardOwnerChanged;
+    public event Action<string, uint>? ClipboardTransferRequested;
 
     // En modo self-test no hay ventana ni UI: solo contamos frames.
     public bool RenderFrames { get; set; } = true;
@@ -47,9 +54,159 @@ public sealed unsafe class WaylanSession : IDisposable
         WaylanStatus st = WaylanNative.waylan_core_set_frame_callback(_core, _callbackPin, IntPtr.Zero);
         if (st != WaylanStatus.Ok)
             throw new InvalidOperationException($"Error registering callback ({st}): {WaylanNative.GetLastError(_core)}");
+
+        _clipboardOwnerCallbackPin = OnClipboardOwnerChanged;
+        _clipboardTransferCallbackPin = OnClipboardTransfer;
+        WaylanNative.waylan_core_set_clipboard_callbacks(
+            _core, _clipboardOwnerCallbackPin, _clipboardTransferCallbackPin, IntPtr.Zero);
     }
 
     public uint Capabilities => _core == IntPtr.Zero ? 0 : WaylanNative.waylan_core_get_capabilities(_core);
+
+    public bool ClipboardSupported =>
+        (Capabilities & (uint)WaylanCapabilities.Clipboard) != 0 ||
+        (_core != IntPtr.Zero && WaylanNative.waylan_core_get_clipboard_capabilities(_core) != 0);
+
+    private void OnClipboardOwnerChanged(IntPtr mimeTypes, nuint mimeCount, bool sessionIsOwner, IntPtr userData)
+    {
+        _ = userData;
+        if (_disposed) return;
+
+        var mimes = new List<string>();
+        int count = mimeCount > int.MaxValue ? int.MaxValue : (int)mimeCount;
+        for (int i = 0; i < count; i++)
+        {
+            IntPtr ptr = Marshal.ReadIntPtr(mimeTypes, i * IntPtr.Size);
+            string? mime = Marshal.PtrToStringUTF8(ptr);
+            if (!string.IsNullOrEmpty(mime))
+                mimes.Add(mime);
+        }
+        ClipboardOwnerChanged?.Invoke(mimes.ToArray(), sessionIsOwner);
+    }
+
+    private void OnClipboardTransfer(IntPtr mimeType, uint serial, IntPtr userData)
+    {
+        _ = userData;
+        if (_disposed) return;
+
+        string? mime = Marshal.PtrToStringUTF8(mimeType);
+        if (!string.IsNullOrEmpty(mime))
+            ClipboardTransferRequested?.Invoke(mime, serial);
+    }
+
+    public byte[]? ReadClipboard(string mimeType)
+    {
+        if (_disposed || _core == IntPtr.Zero || string.IsNullOrWhiteSpace(mimeType)) return null;
+
+        WaylanStatus st = WaylanNative.waylan_core_read_selection(_core, mimeType, out IntPtr data, out nuint len);
+        if (st != WaylanStatus.Ok || data == IntPtr.Zero || len == 0 || len > int.MaxValue)
+        {
+            if (data != IntPtr.Zero) WaylanNative.waylan_core_free(data);
+            return null;
+        }
+
+        byte[] result = new byte[(int)len];
+        Marshal.Copy(data, result, 0, result.Length);
+        WaylanNative.waylan_core_free(data);
+        return result;
+    }
+
+    public void AnswerClipboardTransfer(uint serial, byte[]? data)
+    {
+        if (_disposed || _core == IntPtr.Zero) return;
+
+        IntPtr ptr = IntPtr.Zero;
+        try
+        {
+            if (data is { Length: > 0 })
+            {
+                ptr = Marshal.AllocHGlobal(data.Length);
+                Marshal.Copy(data, 0, ptr, data.Length);
+            }
+            WaylanStatus st = WaylanNative.waylan_core_answer_selection(_core, serial, ptr, (nuint)(data?.Length ?? 0));
+            if (st != WaylanStatus.Ok)
+                AnswerError = $"Clipboard transfer {serial} failed ({st}): {LastError}";
+        }
+        finally
+        {
+            if (ptr != IntPtr.Zero) Marshal.FreeHGlobal(ptr);
+        }
+    }
+
+    public void SetClipboardSelection(IReadOnlyList<string> mimeTypes)
+    {
+        if (_disposed || _core == IntPtr.Zero || mimeTypes.Count == 0) return;
+        _ = AllocateUtf8Array(mimeTypes, out IntPtr array);
+        try
+        {
+            WaylanNative.waylan_core_set_selection(_core, array, (nuint)mimeTypes.Count);
+        }
+        finally
+        {
+            FreeUtf8Array(array, mimeTypes.Count);
+        }
+    }
+
+    public string? StartFileTransfer(IReadOnlyList<string> paths)
+    {
+        if (_disposed || _core == IntPtr.Zero || paths.Count == 0) return null;
+        _ = AllocateUtf8Array(paths, out IntPtr array);
+        try
+        {
+            WaylanStatus st = WaylanNative.waylan_core_start_file_transfer(
+                _core, array, (nuint)paths.Count, out IntPtr keyPtr);
+            if (st != WaylanStatus.Ok || keyPtr == IntPtr.Zero) return null;
+
+            string key = Marshal.PtrToStringUTF8(keyPtr) ?? string.Empty;
+            WaylanNative.waylan_core_free(keyPtr);
+            return string.IsNullOrEmpty(key) ? null : key;
+        }
+        finally
+        {
+            FreeUtf8Array(array, paths.Count);
+        }
+    }
+
+    public string[]? RetrieveFiles(string key)
+    {
+        if (_disposed || _core == IntPtr.Zero || string.IsNullOrWhiteSpace(key)) return null;
+
+        WaylanStatus st = WaylanNative.waylan_core_retrieve_files(_core, key, out IntPtr paths, out nuint count);
+        if (st != WaylanStatus.Ok || paths == IntPtr.Zero || count == 0 || count > 256) return null;
+
+        var result = new List<string>();
+        int n = (int)count;
+        for (int i = 0; i < n; i++)
+        {
+            IntPtr ptr = Marshal.ReadIntPtr(paths, i * IntPtr.Size);
+            string? path = Marshal.PtrToStringUTF8(ptr);
+            if (!string.IsNullOrEmpty(path))
+                result.Add(path);
+        }
+        WaylanNative.waylan_core_free_strings(paths, count);
+        return result.ToArray();
+    }
+
+    internal string? AnswerError { get; private set; }
+
+    private static IntPtr AllocateUtf8Array(IReadOnlyList<string> values, out IntPtr array)
+    {
+        array = Marshal.AllocHGlobal(IntPtr.Size * Math.Max(1, values.Count));
+        for (int i = 0; i < values.Count; i++)
+            Marshal.WriteIntPtr(array, i * IntPtr.Size, Marshal.StringToCoTaskMemUTF8(values[i]));
+        return array;
+    }
+
+    private static void FreeUtf8Array(IntPtr array, int count)
+    {
+        if (array == IntPtr.Zero) return;
+        for (int i = 0; i < count; i++)
+        {
+            IntPtr item = Marshal.ReadIntPtr(array, i * IntPtr.Size);
+            if (item != IntPtr.Zero) Marshal.FreeCoTaskMem(item);
+        }
+        Marshal.FreeHGlobal(array);
+    }
 
     public void Start()
     {
@@ -202,6 +359,7 @@ public sealed unsafe class WaylanSession : IDisposable
         {
             WaylanNative.waylan_core_stop(_core);
             WaylanNative.waylan_core_set_frame_callback(_core, null, IntPtr.Zero);
+            WaylanNative.waylan_core_set_clipboard_callbacks(_core, null, null, IntPtr.Zero);
             WaylanNative.waylan_core_destroy(_core);
             _core = IntPtr.Zero;
         }
@@ -214,5 +372,7 @@ public sealed unsafe class WaylanSession : IDisposable
         }
 
         _callbackPin = null;
+        _clipboardOwnerCallbackPin = null;
+        _clipboardTransferCallbackPin = null;
     }
 }

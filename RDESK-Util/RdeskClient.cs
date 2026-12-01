@@ -3,6 +3,7 @@ namespace RDESK_Util;
 using System;
 using System.Buffers;
 using System.Buffers.Binary;
+using System.IO;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -23,12 +24,15 @@ public sealed class RdeskClient : IDisposable
     private readonly string _token;
     private readonly object _sendLock = new();
     private readonly object _frameLock = new();
+    private readonly SemaphoreSlim _clipboardSendLock = new(1, 1);
 
     private TcpClient? _tcpClient;
     private NetworkStream? _tcpStream;
     private UdpClient? _udpReceiver;
     private CancellationTokenSource? _cts;
     private Task? _udpLoopTask;
+    private Task? _controlLoopTask;
+    private uint _clipboardSequence;
 
     // Estado de reensamblaje del frame activo
     private uint _currentFrameId;
@@ -61,12 +65,14 @@ public sealed class RdeskClient : IDisposable
     }
 
     public event Action<WriteableBitmap>? FrameRendered;
+    public event Action<RdeskClipboardSnapshot>? ClipboardReceived;
     public event Action<string>? Log;
     public long FramesReceived { get; private set; }
     public bool IsDisposed => _disposed;
     public uint RemoteWidth { get; private set; }
     public uint RemoteHeight { get; private set; }
     public uint RemoteCapabilities { get; private set; }
+    public bool ClipboardEnabled => (RemoteCapabilities & RdeskCapabilities.Clipboard) != 0;
 
     public async Task ConnectAsync(CancellationToken externalCt = default)
     {
@@ -86,6 +92,7 @@ public sealed class RdeskClient : IDisposable
 
         await SendHelloAndReadServerHelloAsync(_tcpStream, _cts.Token).ConfigureAwait(false);
 
+        _controlLoopTask = Task.Run(() => ReceiveControlLoopAsync(_cts.Token));
         _udpLoopTask = Task.Run(() => ReceiveVideoLoopAsync(_cts.Token));
         EmitLog($"Connected to {_host} (TCP:{_controlPort}, UDP:{_videoPort}).");
     }
@@ -95,7 +102,8 @@ public sealed class RdeskClient : IDisposable
         byte[] helloOut = ArrayPool<byte>.Shared.Rent(64);
         try
         {
-            int len = RdeskInputCodec.WriteHello(helloOut, RdeskRole.Client, 0, 0, 0, _token);
+            int len = RdeskInputCodec.WriteHello(
+                helloOut, RdeskRole.Client, 0, 0, RdeskCapabilities.Clipboard, _token);
             await stream.WriteAsync(helloOut.AsMemory(0, len), ct).ConfigureAwait(false);
             await stream.FlushAsync(ct).ConfigureAwait(false);
         }
@@ -359,6 +367,82 @@ public sealed class RdeskClient : IDisposable
         }
     }
 
+    public async Task SendClipboardAsync(RdeskClipboardSnapshot snapshot, CancellationToken ct = default)
+    {
+        if (_disposed || !ClipboardEnabled || snapshot.Items.Count == 0) return;
+
+        byte[] payload = RdeskClipboardCodec.Write(snapshot);
+        if (payload.Length > RdeskProtocol.MaxTcpMessageBytes)
+        {
+            EmitLog("Clipboard snapshot is too large to send.");
+            return;
+        }
+
+        byte[] frame = new byte[RdeskInputCodec.FramePrefixBytes + 1 + payload.Length];
+        int len = RdeskInputCodec.WriteClipboard(frame, payload);
+
+        await _clipboardSendLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            lock (_sendLock)
+            {
+                NetworkStream? stream = _tcpStream;
+                if (stream == null || _tcpClient is not { Connected: true }) return;
+                stream.Write(frame, 0, len);
+            }
+            EmitLog($"Clipboard sent ({payload.Length} bytes).");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            EmitLog($"Error sending clipboard: {ex.Message}");
+        }
+        finally
+        {
+            _clipboardSendLock.Release();
+        }
+    }
+
+    private async Task ReceiveControlLoopAsync(CancellationToken ct)
+    {
+        NetworkStream? stream = _tcpStream;
+        if (stream == null) return;
+
+        byte[] lenBuf = new byte[RdeskInputCodec.FramePrefixBytes];
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                if (!await ReadExactAsync(stream, lenBuf, ct).ConfigureAwait(false))
+                    break;
+
+                uint msgLen = BinaryPrimitives.ReadUInt32LittleEndian(lenBuf);
+                if (msgLen < 1 || msgLen > RdeskProtocol.MaxTcpMessageBytes)
+                {
+                    EmitLog($"Invalid control message length ({msgLen}).");
+                    break;
+                }
+
+                byte[] payload = new byte[(int)msgLen];
+                if (!await ReadExactAsync(stream, payload, ct).ConfigureAwait(false))
+                    break;
+
+                if ((RdeskMessageType)payload[0] == RdeskMessageType.Clipboard &&
+                    RdeskClipboardCodec.TryRead(payload.AsSpan(1), out RdeskClipboardSnapshot snapshot))
+                {
+                    _clipboardSequence = Math.Max(_clipboardSequence, snapshot.Id);
+                    ClipboardReceived?.Invoke(snapshot);
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (!ct.IsCancellationRequested)
+                EmitLog($"Control connection closed: {ex.Message}");
+        }
+    }
+
     private static async Task<bool> ReadExactAsync(NetworkStream stream, Memory<byte> buffer, CancellationToken ct)
     {
         int totalRead = 0;
@@ -384,10 +468,12 @@ public sealed class RdeskClient : IDisposable
         try { _tcpStream?.Dispose(); } catch { }
         try { _tcpClient?.Dispose(); } catch { }
         try { _udpLoopTask?.Wait(TimeSpan.FromSeconds(1)); } catch { }
+        try { _controlLoopTask?.Wait(TimeSpan.FromSeconds(1)); } catch { }
 
         _bitmap?.Dispose();
         _bitmap = null;
 
+        _clipboardSendLock.Dispose();
         _cts?.Dispose();
         _cts = null;
     }

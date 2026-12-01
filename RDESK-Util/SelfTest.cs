@@ -38,7 +38,11 @@ internal static class SelfTest
                           $"abs={caps.HasFlag(WaylanCapabilities.PointerAbs)}, " +
                           $"kbd={caps.HasFlag(WaylanCapabilities.Keyboard)})");
 
+        bool clipboardCapable = session.ClipboardSupported;
+        Console.WriteLine($"[self-test] Clipboard capability: {clipboardCapable}");
+
         bool ok = session.FrameCount > 0;
+        ok &= CheckClipboardCodec();
         // El nativo espera pixeles: centro del frame, no coordenadas normalizadas.
         double centerX = session.FrameWidth / 2.0;
         double centerY = session.FrameHeight / 2.0;
@@ -57,6 +61,33 @@ internal static class SelfTest
             ? "[self-test] RESULT: OK - capture and events work."
             : $"[self-test] RESULT: FAILURE - {session.LastError}");
         return ok ? 0 : 1;
+    }
+
+    private static bool CheckClipboardCodec()
+    {
+        var files = new[]
+        {
+            new RdeskClipboardFile("note.txt", new byte[] { 1, 2, 3 })
+        };
+        var snapshot = new RdeskClipboardSnapshot(7, new[]
+        {
+            new RdeskClipboardItem(RdeskClipboardKind.Text, System.Text.Encoding.UTF8.GetBytes("hello")),
+            new RdeskClipboardItem(RdeskClipboardKind.ImagePng, new byte[] { 0x89, 0x50, 0x4E, 0x47 }),
+            new RdeskClipboardItem(RdeskClipboardKind.Files, RdeskClipboardCodec.WriteFiles(files))
+        });
+
+        byte[] encoded = RdeskClipboardCodec.Write(snapshot);
+        bool decoded = RdeskClipboardCodec.TryRead(encoded, out RdeskClipboardSnapshot? copy);
+        System.Collections.Generic.List<RdeskClipboardFile> parsed = new();
+        bool filesDecoded = decoded &&
+            RdeskClipboardCodec.TryReadFiles(copy!.Get(RdeskClipboardKind.Files)!.Data,
+                out parsed);
+
+        bool ok = decoded && filesDecoded && copy!.Id == 7 &&
+                  System.Text.Encoding.UTF8.GetString(copy.Get(RdeskClipboardKind.Text)!.Data) == "hello" &&
+                  parsed!.Count == 1 && parsed[0].Name == "note.txt";
+        Console.WriteLine($"[self-test] {"clipboard codec",-24} -> {(ok ? "Ok" : "Error")}");
+        return ok;
     }
 
     private static bool Check(string name, WaylanStatus status)

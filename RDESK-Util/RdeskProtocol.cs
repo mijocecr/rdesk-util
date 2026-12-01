@@ -15,6 +15,14 @@ internal static class RdeskProtocol
     internal const int MaxUdpPayloadSize = 1300;   // por debajo del MTU (1500)
     internal const int TokenBytes = 32;            // token UTF-8 relleno de ceros
     internal const byte CodecJpeg = 1;             // 0 = BGRA crudo, 1 = JPEG
+    internal const int MaxTcpMessageBytes = 64 * 1024 * 1024;
+    internal const int MaxClipboardBytes = 32 * 1024 * 1024;
+}
+
+// Compatibilidad: el formato del Hello no cambia, solo se anuncia un flag nuevo.
+internal static class RdeskCapabilities
+{
+    internal const uint Clipboard = 1u << 3;
 }
 
 internal enum RdeskRole : byte
@@ -30,7 +38,8 @@ internal enum RdeskMessageType : byte
     PointerRel = 3,
     Button = 4,
     ScrollDiscrete = 5,
-    Key = 6
+    Key = 6,
+    Clipboard = 7
 }
 
 // El host envia un byte con el motivo antes de cerrar TCP en el handshake.
@@ -194,6 +203,18 @@ internal static class RdeskInputCodec
         dst[4] = (byte)RdeskMessageType.Key;
         BinaryPrimitives.WriteUInt32LittleEndian(dst[5..9], keyCode);
         dst[9] = pressed ? (byte)1 : (byte)0;
+        return totalSize;
+    }
+
+    internal static int WriteClipboard(Span<byte> dst, ReadOnlySpan<byte> payload)
+    {
+        int totalSize = FramePrefixBytes + 1 + payload.Length;
+        if (dst.Length < totalSize)
+            throw new ArgumentException($"Insufficient buffer ({totalSize} bytes).", nameof(dst));
+
+        BinaryPrimitives.WriteUInt32LittleEndian(dst[0..4], (uint)(1 + payload.Length));
+        dst[4] = (byte)RdeskMessageType.Clipboard;
+        payload.CopyTo(dst[5..]);
         return totalSize;
     }
 }

@@ -92,6 +92,20 @@ The host requires Wayland, the desktop portal, PipeWire and `libei.so.1` /
 
 ---
 
+## Clipboard
+
+Clipboard sharing is automatic when both peers support it: the client advertises
+the capability in its handshake and the host enables it when the portal grants
+clipboard access to the capture session. No option is needed. Text, PNG images
+and files are synchronized in both directions over the existing TCP control
+channel. The host exposes remote clipboard content through the desktop portal
+(using `application/vnd.portal.filetransfer` for files); the client mirrors it
+through Avalonia's clipboard. If either side lacks support, RDESK‑Util continues
+with screen sharing and input only and logs that clipboard sharing is
+unavailable.
+
+---
+
 ## Tailscale
 
 The client can connect to the host's Tailscale address (`100.x.y.z`) instead of

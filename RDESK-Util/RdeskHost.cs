@@ -24,6 +24,7 @@ public sealed class RdeskHost : IDisposable
     private readonly string _token;
     private readonly int _maxFps;
     private readonly object _stateLock = new();
+    private readonly object _hostSendLock = new();
 
     private TcpListener? _tcpListener;
     private UdpClient? _udpSender;
@@ -32,11 +33,18 @@ public sealed class RdeskHost : IDisposable
     private Task? _acceptLoopTask;
 
     private readonly Dictionary<string, DateTime> _lastInputLog = new();
+    private readonly Dictionary<string, byte[]> _clipboardData = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _clipboardLock = new();
+    private readonly string _clipboardDirectory =
+        Path.Combine(Path.GetTempPath(), "rdesk-util", "clipboard");
 
     private uint _frameCounter;
     private long _lastSendMs; // limitador de fps
     private uint _lastWidth;
     private uint _lastHeight;
+    private NetworkStream? _clipboardStream;
+    private uint _clientCapabilities;
+    private uint _clipboardSequence;
     private bool _disposed;
 
     public RdeskHost(
@@ -61,6 +69,9 @@ public sealed class RdeskHost : IDisposable
     /// </summary>
     public event Action<IPEndPoint>? ClientConnected;
 
+    public bool ClipboardEnabled =>
+        _session.ClipboardSupported && (_clientCapabilities & RdeskCapabilities.Clipboard) != 0;
+
     public void Start()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -72,6 +83,11 @@ public sealed class RdeskHost : IDisposable
         _tcpListener.Start();
 
         _session.FrameRendered += OnFrameRendered;
+        if (_session.ClipboardSupported)
+        {
+            _session.ClipboardOwnerChanged += OnClipboardOwnerChanged;
+            _session.ClipboardTransferRequested += OnClipboardTransferRequested;
+        }
         _acceptLoopTask = Task.Run(() => AcceptClientsLoopAsync(_cts.Token));
 
         EmitLog($"Host listening on TCP:{_controlPort} and UDP:{_videoPort}.");
@@ -105,10 +121,12 @@ public sealed class RdeskHost : IDisposable
     private async Task HandleClientAsync(TcpClient client, CancellationToken ct)
     {
         IPEndPoint? remoteEp = client.Client.RemoteEndPoint as IPEndPoint;
+        NetworkStream? stream = null;
         using (client)
         {
-            NetworkStream stream = client.GetStream();
+            stream = client.GetStream();
             byte[] lenBuf = new byte[4];
+
 
             while (!ct.IsCancellationRequested && client.Connected)
             {
@@ -116,7 +134,7 @@ public sealed class RdeskHost : IDisposable
                     break;
 
                 uint msgLen = BinaryPrimitives.ReadUInt32LittleEndian(lenBuf);
-                if (msgLen == 0 || msgLen > 1024 * 64)
+                if (msgLen == 0 || msgLen > RdeskProtocol.MaxTcpMessageBytes)
                 {
                     EmitLog($"Invalid TCP message length: {msgLen}");
                     break;
@@ -137,7 +155,13 @@ public sealed class RdeskHost : IDisposable
             }
         }
 
-        // Al cerrar, dejar de enviar vídeo a ese cliente.
+        // Al cerrar, dejar de enviar vídeo y clipboard a ese cliente.
+        lock (_clipboardLock)
+        {
+            if (ReferenceEquals(_clipboardStream, stream))
+                _clipboardStream = null;
+        }
+
         lock (_stateLock)
         {
             if (remoteEp != null && _clientVideoEndpoint != null &&
@@ -205,6 +229,14 @@ public sealed class RdeskHost : IDisposable
                 _session.SendKey(keyCode, keyPressed);
                 LogInput("key", $"Input key {keyCode} pressed={keyPressed}");
                 break;
+
+            case RdeskMessageType.Clipboard:
+                if (ClipboardEnabled && RdeskClipboardCodec.TryRead(data, out RdeskClipboardSnapshot snapshot))
+                {
+                    _clipboardSequence = Math.Max(_clipboardSequence, snapshot.Id);
+                    ApplyRemoteClipboard(snapshot);
+                }
+                break;
         }
     }
 
@@ -232,6 +264,16 @@ public sealed class RdeskHost : IDisposable
             RejectHandshake(stream, "Handshake rejected: incorrect token.",
                             RdeskRejectReason.TokenMismatch);
             return;
+        }
+
+        _clientCapabilities = BinaryPrimitives.ReadUInt32LittleEndian(data[14..18]);
+        if (ClipboardEnabled)
+        {
+            lock (_clipboardLock)
+            {
+                _clipboardStream = stream;
+            }
+            EmitLog("Clipboard synchronization enabled.");
         }
 
         // Solo ahora, con token validado, se habilita el destino del vídeo.
@@ -283,6 +325,271 @@ public sealed class RdeskHost : IDisposable
         {
             ArrayPool<byte>.Shared.Return(helloBuf);
         }
+
+        if (ClipboardEnabled)
+        {
+            PushLocalClipboardToClient(new[]
+            {
+                "text/plain;charset=utf-8", "text/plain", "image/png",
+                "application/vnd.portal.filetransfer"
+            });
+        }
+    }
+
+    private void OnClipboardOwnerChanged(string[] mimeTypes, bool sessionIsOwner)
+    {
+        if (sessionIsOwner || !ClipboardEnabled) return;
+        PushLocalClipboardToClient(mimeTypes);
+    }
+
+    private void OnClipboardTransferRequested(string mimeType, uint serial)
+    {
+        byte[]? data = null;
+        lock (_clipboardLock)
+        {
+            if (mimeType.StartsWith("text/plain", StringComparison.OrdinalIgnoreCase) ||
+                mimeType.Equals("UTF8_STRING", StringComparison.OrdinalIgnoreCase) ||
+                mimeType.Equals("STRING", StringComparison.OrdinalIgnoreCase))
+            {
+                _clipboardData.TryGetValue("text/plain;charset=utf-8", out data);
+            }
+            else if (mimeType.Equals("image/png", StringComparison.OrdinalIgnoreCase))
+            {
+                _clipboardData.TryGetValue("image/png", out data);
+            }
+            else if (mimeType.Equals("application/vnd.portal.filetransfer", StringComparison.OrdinalIgnoreCase))
+            {
+                _clipboardData.TryGetValue("application/vnd.portal.filetransfer", out data);
+            }
+        }
+
+        _session.AnswerClipboardTransfer(serial, data);
+        if (_session.AnswerError is { Length: > 0 } error)
+            EmitLog(error);
+    }
+
+    private void PushLocalClipboardToClient(IReadOnlyList<string> mimeTypes)
+    {
+        if (!ClipboardEnabled) return;
+
+        var items = new List<RdeskClipboardItem>();
+
+        string? textMime = FindMime(mimeTypes, "text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING");
+        if (textMime != null)
+        {
+            byte[]? text = _session.ReadClipboard(textMime);
+            if (text is { Length: > 0 } && text.Length <= RdeskProtocol.MaxClipboardBytes)
+                items.Add(new RdeskClipboardItem(RdeskClipboardKind.Text, text));
+        }
+
+        if (HasMime(mimeTypes, "image/png"))
+        {
+            byte[]? png = _session.ReadClipboard("image/png");
+            if (png is { Length: > 0 } && png.Length <= RdeskProtocol.MaxClipboardBytes)
+                items.Add(new RdeskClipboardItem(RdeskClipboardKind.ImagePng, png));
+        }
+
+        if (HasMime(mimeTypes, "application/vnd.portal.filetransfer"))
+        {
+            byte[]? keyData = _session.ReadClipboard("application/vnd.portal.filetransfer");
+            if (keyData is { Length: > 0 } && keyData.Length <= 4096)
+            {
+                string key = System.Text.Encoding.UTF8.GetString(keyData).Trim('\0');
+                string[]? paths = _session.RetrieveFiles(key);
+                if (paths is { Length: > 0 })
+                {
+                    var files = new List<RdeskClipboardFile>();
+                    long total = 0;
+                    foreach (string path in paths)
+                    {
+                        try
+                        {
+                            var info = new FileInfo(path);
+                            if (!info.Exists || info.Length > RdeskProtocol.MaxClipboardBytes - total)
+                                continue;
+                            byte[] content = File.ReadAllBytes(path);
+                            total += content.Length;
+                            files.Add(new RdeskClipboardFile(info.Name, content));
+                        }
+                        catch (Exception ex)
+                        {
+                            EmitLog($"Clipboard file skipped: {ex.Message}");
+                        }
+                    }
+                    if (files.Count > 0)
+                    {
+                        items.Add(new RdeskClipboardItem(
+                            RdeskClipboardKind.Files, RdeskClipboardCodec.WriteFiles(files)));
+                    }
+                }
+            }
+        }
+
+        if (items.Count == 0) return;
+
+        var snapshot = new RdeskClipboardSnapshot(Interlocked.Increment(ref _clipboardSequence), items);
+        SendClipboardToClient(snapshot);
+        EmitLog($"Clipboard sent to client ({Describe(items)}).");
+    }
+
+    private void ApplyRemoteClipboard(RdeskClipboardSnapshot snapshot)
+    {
+        var data = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var mimes = new List<string>();
+
+        RdeskClipboardItem? text = snapshot.Get(RdeskClipboardKind.Text);
+        if (text != null && text.Data.Length > 0)
+        {
+            data["text/plain;charset=utf-8"] = text.Data;
+            data["text/plain"] = text.Data;
+            data["UTF8_STRING"] = text.Data;
+            data["STRING"] = text.Data;
+            mimes.Add("text/plain;charset=utf-8");
+        }
+
+        RdeskClipboardItem? image = snapshot.Get(RdeskClipboardKind.ImagePng);
+        if (image != null && image.Data.Length > 0)
+        {
+            data["image/png"] = image.Data;
+            mimes.Add("image/png");
+        }
+
+        RdeskClipboardItem? files = snapshot.Get(RdeskClipboardKind.Files);
+        if (files != null &&
+            RdeskClipboardCodec.TryReadFiles(files.Data, out List<RdeskClipboardFile> parsed) &&
+            parsed.Count > 0)
+        {
+            try
+            {
+                Directory.CreateDirectory(_clipboardDirectory);
+                var paths = new List<string>();
+                foreach (RdeskClipboardFile file in parsed)
+                {
+                    string name = Path.GetFileName(file.Name);
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+                    string path = Path.Combine(_clipboardDirectory, name);
+                    File.WriteAllBytes(path, file.Content);
+                    paths.Add(path);
+                }
+
+                if (paths.Count > 0)
+                {
+                    string? key = _session.StartFileTransfer(paths);
+                    if (!string.IsNullOrEmpty(key))
+                    {
+                        data["application/vnd.portal.filetransfer"] =
+                            System.Text.Encoding.UTF8.GetBytes(key);
+                        mimes.Add("application/vnd.portal.filetransfer");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                EmitLog($"Clipboard file transfer failed: {ex.Message}");
+            }
+        }
+
+        if (mimes.Count == 0) return;
+
+        lock (_clipboardLock)
+        {
+            _clipboardData.Clear();
+            foreach (KeyValuePair<string, byte[]> pair in data)
+                _clipboardData[pair.Key] = pair.Value;
+        }
+
+        _session.SetClipboardSelection(mimes);
+        EmitLog($"Clipboard updated from client ({DescribeFromMimes(mimes)}).");
+    }
+
+    private void SendClipboardToClient(RdeskClipboardSnapshot snapshot)
+    {
+        byte[] payload = RdeskClipboardCodec.Write(snapshot);
+        if (payload.Length > RdeskProtocol.MaxTcpMessageBytes) return;
+
+        byte[] frame = new byte[RdeskInputCodec.FramePrefixBytes + 1 + payload.Length];
+        RdeskInputCodec.WriteClipboard(frame, payload);
+
+        NetworkStream? stream;
+        lock (_clipboardLock)
+        {
+            stream = _clipboardStream;
+        }
+        if (stream == null) return;
+
+        try
+        {
+            lock (_hostSendLock)
+            {
+                stream.Write(frame, 0, frame.Length);
+            }
+        }
+        catch (Exception ex)
+        {
+            EmitLog($"Error sending clipboard to client: {ex.Message}");
+            lock (_clipboardLock)
+            {
+                if (ReferenceEquals(_clipboardStream, stream))
+                    _clipboardStream = null;
+            }
+        }
+    }
+
+    private static string? FindMime(IReadOnlyList<string> mimes, params string[] candidates)
+    {
+        foreach (string candidate in candidates)
+        {
+            foreach (string mime in mimes)
+            {
+                if (mime.Equals(candidate, StringComparison.OrdinalIgnoreCase))
+                    return mime;
+            }
+        }
+        return null;
+    }
+
+    private static bool HasMime(IReadOnlyList<string> mimes, string candidate)
+    {
+        foreach (string mime in mimes)
+        {
+            if (mime.Equals(candidate, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private static string Describe(IReadOnlyList<RdeskClipboardItem> items)
+    {
+        var parts = new List<string>();
+        foreach (RdeskClipboardItem item in items)
+        {
+            string name = item.Kind switch
+            {
+                RdeskClipboardKind.Text => "text",
+                RdeskClipboardKind.ImagePng => "image",
+                RdeskClipboardKind.Files => "files",
+                _ => "unknown"
+            };
+            if (!parts.Contains(name)) parts.Add(name);
+        }
+        return string.Join(", ", parts);
+    }
+
+    private static string DescribeFromMimes(IReadOnlyList<string> mimes)
+    {
+        var parts = new List<string>();
+        foreach (string mime in mimes)
+        {
+            string? name = mime switch
+            {
+                _ when mime.StartsWith("text/plain", StringComparison.OrdinalIgnoreCase) => "text",
+                _ when mime.Equals("image/png", StringComparison.OrdinalIgnoreCase) => "image",
+                _ when mime.Equals("application/vnd.portal.filetransfer", StringComparison.OrdinalIgnoreCase) => "files",
+                _ => null
+            };
+            if (name != null && !parts.Contains(name)) parts.Add(name);
+        }
+        return string.Join(", ", parts);
     }
 
     private unsafe void OnFrameRendered(WriteableBitmap bitmap)
@@ -419,6 +726,12 @@ public sealed class RdeskHost : IDisposable
         _disposed = true;
 
         _session.FrameRendered -= OnFrameRendered;
+        _session.ClipboardOwnerChanged -= OnClipboardOwnerChanged;
+        _session.ClipboardTransferRequested -= OnClipboardTransferRequested;
+        lock (_clipboardLock)
+        {
+            _clipboardStream = null;
+        }
         _cts?.Cancel();
 
         try { _tcpListener?.Stop(); } catch { }

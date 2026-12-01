@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private WaylanSession? _session;
     private RdeskHost? _host;
     private RdeskClient? _client;
+    private ClipboardSyncService? _clipboardSync;
 
     private bool _sessionStarted;
     private bool _clientStarted;
@@ -399,6 +400,10 @@ public partial class MainWindow : Window
         _localPreviewActive = ShowPreview;
 
         try { _host?.Dispose(); } catch { }
+        if (_client != null)
+            _client.ClipboardReceived -= OnClientClipboardReceived;
+        try { _clipboardSync?.Dispose(); } catch { }
+        _clipboardSync = null;
         try { _client?.Dispose(); } catch { }
 
         if (_captureStarting)
@@ -830,6 +835,17 @@ public partial class MainWindow : Window
             await _client.ConnectAsync();
             SendInitialPointerNudge();
 
+            if (_client.ClipboardEnabled)
+            {
+                _clipboardSync = new ClipboardSyncService(this, _client, AppendLog);
+                _client.ClipboardReceived += OnClientClipboardReceived;
+                AppendLog("[Client] Clipboard synchronization active (text, images and files).");
+            }
+            else
+            {
+                AppendLog("[Client] Clipboard synchronization unavailable on the host.");
+            }
+
             _connectedHost = RemoteHost;
             RefreshRecentList(RecentConnections.AddOrUpdate(RemoteHost, Token));
             string waiting = $"Connected to {RemoteHost}. Waiting for video signal...";
@@ -848,6 +864,9 @@ public partial class MainWindow : Window
             SetStatus($"Connection error: {ex.Message}", "Error", true);
         }
     }
+
+    private void OnClientClipboardReceived(RdeskClipboardSnapshot snapshot)
+        => _clipboardSync?.OnRemoteClipboard(snapshot);
 
     private async Task InjectTestInputLoopAsync()
     {
