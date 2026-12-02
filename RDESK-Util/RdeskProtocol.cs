@@ -15,8 +15,8 @@ internal static class RdeskProtocol
     internal const int MaxUdpPayloadSize = 1300;   // por debajo del MTU (1500)
     internal const int TokenBytes = 32;            // token UTF-8 relleno de ceros
     internal const byte CodecJpeg = 1;             // 0 = BGRA crudo, 1 = JPEG
-    internal const int MaxTcpMessageBytes = 64 * 1024 * 1024;
-    internal const int MaxClipboardBytes = 32 * 1024 * 1024;
+    internal const int MaxTcpMessageBytes = 80 * 1024 * 1024;
+    internal const int MaxClipboardBytes = 64 * 1024 * 1024;
 }
 
 // Compatibilidad: el formato del Hello no cambia, solo se anuncia un flag nuevo.
