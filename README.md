@@ -230,7 +230,7 @@ RDESK‑Util is a **Linux-only tool**. The host uses the Wayland desktop portal,
 PipeWire and libei; maintaining a second capture/input backend for another
 operating system is out of scope, so Windows and macOS are not planned.
 
-Version 1 started as a proof of concept. The latest release, **1.1.0**, is a
+Version 1 started as a proof of concept. The latest release, **1.2.0**, is a
 bit more stable: the interface is fully in English, the LAN and Tailscale
 status cards refresh off the UI thread, the loading dialog no longer hangs
 while the portal permission prompt is open, a desktop notification announces
