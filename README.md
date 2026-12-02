@@ -10,14 +10,14 @@
 
 RDESK -> (Remote Desktop)
 
-RDESK‑Util is a remote control utility for Linux/Wayland systems. The
-**host** (controlled machine) captures the screen and receives mouse,
-keyboard and scroll events; the **client** (controlling machine) displays
-the video and sends those events back over the LAN.
+RDESK‑Util is a remote desktop utility for Linux Wayland systems. It lets you
+view and control another Linux machine over a LAN or Tailscale connection, with
+a desktop GUI built for the same workflow as the other `-Util` projects.
 
-It is built with Avalonia and uses a small native bridge (`libwaylan_core.so`)
-that talks to the xdg-desktop-portal screen capture session, PipeWire and
-libei (EIS) for input injection.
+The **host** shares its screen through the desktop portal and PipeWire and
+accepts remote input through libei/EIS. The **client** displays the remote
+screen and sends mouse, keyboard and scroll events back. Clipboard content can
+also be shared automatically when both peers support it.
 
 ---
 
@@ -226,19 +226,15 @@ RDESK‑Util is distributed under the **MIT License**. See [LICENSE.txt](LICENSE
 
 ## Project Status
 
-RDESK‑Util is a **Linux-only tool**. The host uses the Wayland desktop portal,
-PipeWire and libei; maintaining a second capture/input backend for another
-operating system is out of scope, so Windows and macOS are not planned.
+RDESK‑Util is a **Linux-only** Wayland remote desktop tool. It uses the desktop
+portal, PipeWire and libei on the host, so Windows and macOS backends are out
+of scope.
 
-Version 1 started as a proof of concept. The latest release, **1.2.0**, is a
-bit more stable: the interface is fully in English, the LAN and Tailscale
-status cards refresh off the UI thread, the loading dialog no longer hangs
-while the portal permission prompt is open, a desktop notification announces
-an incoming host connection, and the release uses the same reproducible
-packaging template as the other `-Util` projects. It is intended for homelabs,
-trusted local networks and Tailscale — there is no encryption in the protocol
-itself.
+The current release focuses on a practical LAN/Tailscale remote desktop
+workflow: live screen sharing, remote mouse and keyboard control, automatic
+clipboard sharing for text, PNG images and files, a clear connection UI, and
+reproducible Linux packaging.
 
-The goal is to keep improving the Linux experience as the protocol, packaging
-and user experience mature. Feedback and issues are welcome at
-<https://github.com/mijocecr/rdesk-util>.
+RDESK‑Util does not implement its own encryption. Use it on trusted local
+networks, or over Tailscale when you need an encrypted network path. Feedback
+and issues are welcome at <https://github.com/mijocecr/rdesk-util>.
