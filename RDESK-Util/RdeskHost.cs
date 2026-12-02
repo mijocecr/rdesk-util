@@ -45,6 +45,8 @@ public sealed class RdeskHost : IDisposable
     private NetworkStream? _clipboardStream;
     private uint _clientCapabilities;
     private uint _clipboardSequence;
+    private string? _lastPushedFingerprint;
+    private string? _lastRemoteFingerprint;
     private bool _disposed;
 
     public RdeskHost(
@@ -374,21 +376,7 @@ public sealed class RdeskHost : IDisposable
 
         var items = new List<RdeskClipboardItem>();
 
-        string? textMime = FindMime(mimeTypes, "text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING");
-        if (textMime != null)
-        {
-            byte[]? text = _session.ReadClipboard(textMime);
-            if (text is { Length: > 0 } && text.Length <= RdeskProtocol.MaxClipboardBytes)
-                items.Add(new RdeskClipboardItem(RdeskClipboardKind.Text, text));
-        }
-
-        if (HasMime(mimeTypes, "image/png"))
-        {
-            byte[]? png = _session.ReadClipboard("image/png");
-            if (png is { Length: > 0 } && png.Length <= RdeskProtocol.MaxClipboardBytes)
-                items.Add(new RdeskClipboardItem(RdeskClipboardKind.ImagePng, png));
-        }
-
+        bool handledFiles = false;
         if (HasMime(mimeTypes, "application/vnd.portal.filetransfer"))
         {
             byte[]? keyData = _session.ReadClipboard("application/vnd.portal.filetransfer");
@@ -420,20 +408,62 @@ public sealed class RdeskHost : IDisposable
                     {
                         items.Add(new RdeskClipboardItem(
                             RdeskClipboardKind.Files, RdeskClipboardCodec.WriteFiles(files)));
+                        handledFiles = true;
                     }
                 }
             }
         }
 
+        if (!handledFiles)
+        {
+            string? uriMime = FindMime(mimeTypes, "text/uri-list", "x-special/gnome-copied-files");
+            if (uriMime != null)
+            {
+                byte[]? uriData = _session.ReadClipboard(uriMime);
+                if (uriData is { Length: > 0 })
+                {
+                    List<RdeskClipboardFile> files = ReadFilesFromUriList(uriData);
+                    if (files.Count > 0)
+                    {
+                        items.Add(new RdeskClipboardItem(
+                            RdeskClipboardKind.Files, RdeskClipboardCodec.WriteFiles(files)));
+                        handledFiles = true;
+                    }
+                }
+            }
+        }
+
+        if (HasMime(mimeTypes, "image/png"))
+        {
+            byte[]? png = _session.ReadClipboard("image/png");
+            if (png is { Length: > 0 } && png.Length <= RdeskProtocol.MaxClipboardBytes)
+                items.Add(new RdeskClipboardItem(RdeskClipboardKind.ImagePng, png));
+        }
+
+        string? textMime = FindMime(mimeTypes, "text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING");
+        if (textMime != null)
+        {
+            byte[]? text = _session.ReadClipboard(textMime);
+            if (text is { Length: > 0 } && text.Length <= RdeskProtocol.MaxClipboardBytes)
+                items.Add(new RdeskClipboardItem(RdeskClipboardKind.Text, text));
+        }
+
         if (items.Count == 0) return;
 
         var snapshot = new RdeskClipboardSnapshot(Interlocked.Increment(ref _clipboardSequence), items);
-        SendClipboardToClient(snapshot);
-        EmitLog($"Clipboard sent to client ({Describe(items)}).");
+        string fingerprint = snapshot.Fingerprint();
+        lock (_clipboardLock)
+        {
+            if (fingerprint == _lastPushedFingerprint || fingerprint == _lastRemoteFingerprint)
+                return;
+        }
+        if (!SendClipboardToClient(snapshot)) return;
+        LogInput("clipboard", $"Clipboard sent to client ({Describe(items)}).");
     }
 
     private void ApplyRemoteClipboard(RdeskClipboardSnapshot snapshot)
     {
+        string fingerprint = snapshot.Fingerprint();
         var data = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var mimes = new List<string>();
 
@@ -496,16 +526,17 @@ public sealed class RdeskHost : IDisposable
             _clipboardData.Clear();
             foreach (KeyValuePair<string, byte[]> pair in data)
                 _clipboardData[pair.Key] = pair.Value;
+            _lastRemoteFingerprint = fingerprint;
         }
 
         _session.SetClipboardSelection(mimes);
-        EmitLog($"Clipboard updated from client ({DescribeFromMimes(mimes)}).");
+        LogInput("clipboard", $"Clipboard updated from client ({DescribeFromMimes(mimes)}).");
     }
 
-    private void SendClipboardToClient(RdeskClipboardSnapshot snapshot)
+    private bool SendClipboardToClient(RdeskClipboardSnapshot snapshot)
     {
         byte[] payload = RdeskClipboardCodec.Write(snapshot);
-        if (payload.Length > RdeskProtocol.MaxTcpMessageBytes) return;
+        if (payload.Length > RdeskProtocol.MaxTcpMessageBytes) return false;
 
         byte[] frame = new byte[RdeskInputCodec.FramePrefixBytes + 1 + payload.Length];
         RdeskInputCodec.WriteClipboard(frame, payload);
@@ -515,7 +546,7 @@ public sealed class RdeskHost : IDisposable
         {
             stream = _clipboardStream;
         }
-        if (stream == null) return;
+        if (stream == null) return false;
 
         try
         {
@@ -523,6 +554,11 @@ public sealed class RdeskHost : IDisposable
             {
                 stream.Write(frame, 0, frame.Length);
             }
+            lock (_clipboardLock)
+            {
+                _lastPushedFingerprint = snapshot.Fingerprint();
+            }
+            return true;
         }
         catch (Exception ex)
         {
@@ -532,6 +568,7 @@ public sealed class RdeskHost : IDisposable
                 if (ReferenceEquals(_clipboardStream, stream))
                     _clipboardStream = null;
             }
+            return false;
         }
     }
 
@@ -719,6 +756,38 @@ public sealed class RdeskHost : IDisposable
     }
 
     private void EmitLog(string msg) => Log?.Invoke($"[Host] {msg}");
+
+    private static List<RdeskClipboardFile> ReadFilesFromUriList(byte[] uriData)
+    {
+        string raw = System.Text.Encoding.UTF8.GetString(uriData);
+        var files = new List<RdeskClipboardFile>();
+        long total = 0;
+        foreach (string line in raw.Replace("\r\n", "\n").Split('\n'))
+        {
+            string trimmed = line.Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith('#')) continue;
+            if (trimmed.Equals("copy", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Equals("cut", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? uri) || !uri.IsFile)
+                continue;
+            try
+            {
+                string path = uri.LocalPath;
+                var info = new FileInfo(path);
+                if (!info.Exists || info.Length > RdeskProtocol.MaxClipboardBytes - total)
+                    continue;
+                byte[] content = File.ReadAllBytes(path);
+                total += content.Length;
+                files.Add(new RdeskClipboardFile(info.Name, content));
+            }
+            catch
+            {
+                // Skip files we cannot read.
+            }
+        }
+        return files;
+    }
 
     public void Dispose()
     {

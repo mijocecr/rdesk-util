@@ -3,6 +3,7 @@ namespace RDESK_Util;
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Security.Cryptography;
 using System.Text;
 
 public enum RdeskClipboardKind : byte
@@ -35,6 +36,23 @@ public sealed class RdeskClipboardSnapshot
                 return item;
         }
         return null;
+    }
+
+    /// <summary>
+    /// Stable content hash used to avoid echoing a clipboard change back to its
+    /// origin. The snapshot id is deliberately excluded.
+    /// </summary>
+    public string Fingerprint()
+    {
+        var sb = new StringBuilder();
+        foreach (RdeskClipboardItem item in Items)
+        {
+            int sample = Math.Min(item.Data.Length, 4096);
+            byte[] hash = SHA256.HashData(item.Data.AsSpan(0, sample));
+            sb.Append((byte)item.Kind).Append(':').Append(item.Data.Length).Append(':')
+              .Append(Convert.ToHexString(hash)).Append('|');
+        }
+        return sb.ToString();
     }
 }
 

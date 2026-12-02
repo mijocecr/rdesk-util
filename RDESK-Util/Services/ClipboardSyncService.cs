@@ -3,7 +3,6 @@ namespace RDESK_Util.Services;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -63,7 +62,7 @@ internal sealed class ClipboardSyncService : IDisposable
             RdeskClipboardSnapshot? snapshot = await ReadLocalSnapshotAsync().ConfigureAwait(true);
             if (snapshot == null || snapshot.Items.Count == 0) return;
 
-            string fingerprint = Fingerprint(snapshot);
+            string fingerprint = snapshot.Fingerprint();
             if (fingerprint == _lastFingerprint) return;
 
             snapshot.Id = Interlocked.Increment(ref _sequence);
@@ -99,7 +98,9 @@ internal sealed class ClipboardSyncService : IDisposable
             try
             {
                 using var stream = new MemoryStream();
-                bitmap.Save(stream, PngBitmapEncoderOptions.Default);
+#pragma warning disable CS0618
+                bitmap.Save(stream);
+#pragma warning restore CS0618
                 byte[] png = stream.ToArray();
                 if (png.Length > 0 && png.Length <= RdeskProtocol.MaxClipboardBytes)
                     items.Add(new RdeskClipboardItem(RdeskClipboardKind.ImagePng, png));
@@ -110,7 +111,9 @@ internal sealed class ClipboardSyncService : IDisposable
             }
             finally
             {
-                bitmap.Dispose();
+                // Avoid disposing bitmaps owned by the current clipboard/application state.
+                if (!ReferenceEquals(bitmap, _appliedBitmap))
+                    bitmap.Dispose();
             }
         }
 
@@ -150,7 +153,7 @@ internal sealed class ClipboardSyncService : IDisposable
     public void OnRemoteClipboard(RdeskClipboardSnapshot snapshot)
     {
         if (_disposed) return;
-        _lastFingerprint = Fingerprint(snapshot);
+        _lastFingerprint = snapshot.Fingerprint();
         _ = Dispatcher.UIThread.InvokeAsync(async () =>
         {
             await ApplyRemoteSnapshotAsync(snapshot).ConfigureAwait(true);
@@ -216,7 +219,13 @@ internal sealed class ClipboardSyncService : IDisposable
             if (transfer.Items.Count == 0) return;
 
             await _clipboard.SetDataAsync(transfer).ConfigureAwait(true);
-            _log($"[Client] Clipboard received and applied.");
+
+            // Avalonia/X11 may normalize the data (for example trailing NULs).
+            // Re-read what is actually on the clipboard so the poller never
+            // sends the same content straight back to the host.
+            RdeskClipboardSnapshot? applied = await ReadLocalSnapshotAsync().ConfigureAwait(true);
+            _lastFingerprint = applied?.Fingerprint() ?? snapshot.Fingerprint();
+            _log("[Client] Clipboard received and applied.");
         }
         catch (Exception ex)
         {
@@ -226,19 +235,6 @@ internal sealed class ClipboardSyncService : IDisposable
         {
             _gate.Release();
         }
-    }
-
-    private static string Fingerprint(RdeskClipboardSnapshot snapshot)
-    {
-        var sb = new StringBuilder();
-        foreach (RdeskClipboardItem item in snapshot.Items)
-        {
-            int sample = Math.Min(item.Data.Length, 4096);
-            byte[] hash = SHA256.HashData(item.Data.AsSpan(0, sample));
-            sb.Append((byte)item.Kind).Append(':').Append(item.Data.Length).Append(':')
-              .Append(Convert.ToHexString(hash)).Append('|');
-        }
-        return sb.ToString();
     }
 
     public void Dispose()
