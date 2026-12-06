@@ -21,6 +21,13 @@ also be shared automatically when both peers support it.
 
 ---
 
+## Manuals
+
+- [User manual (English, PDF)](docs/RDESK-Util-Manual-EN.pdf)
+- [Manual de uso (Español, PDF)](docs/RDESK-Util-Manual.pdf)
+
+---
+
 ## GUI
 
 The application follows the same visual pattern as the other `-Util` projects
