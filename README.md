@@ -8,6 +8,11 @@
 
 # RDESK‑Util
 
+[![Release](https://img.shields.io/github/v/release/mijocecr/rdesk-util?label=release)](https://github.com/mijocecr/rdesk-util/releases/latest)
+[![AUR](https://img.shields.io/aur/version/rdesk-util-bin?label=AUR)](https://aur.archlinux.org/packages/rdesk-util-bin)
+[![CI](https://github.com/mijocecr/rdesk-util/actions/workflows/ci.yml/badge.svg)](https://github.com/mijocecr/rdesk-util/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/mijocecr/rdesk-util)](LICENSE.txt)
+
 RDESK -> (Remote Desktop)
 
 RDESK‑Util is a remote desktop utility for Linux Wayland systems. It lets you

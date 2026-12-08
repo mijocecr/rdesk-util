@@ -1,0 +1,66 @@
+name: Bug report
+description: Report a problem with RDESK-Util
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please remove tokens, IP
+        addresses or personal data from logs before pasting them here.
+  - type: input
+    id: version
+    attributes:
+      label: RDESK-Util version
+      description: Shown in the title bar, the CLI, or the release you downloaded.
+      placeholder: "1.2.0"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Distribution, desktop and session type
+      placeholder: "Fedora 45, GNOME 49, Wayland 1.24"
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: Which side failed?
+      options:
+        - Host (controlled machine)
+        - Client (this machine controls)
+        - Both
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the problem and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start the host on ...
+        2. Connect from ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or screenshots
+      description: Logs from the Log tab, terminal output, or screenshots.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I am running the latest release.
+          required: true
+        - label: I searched existing issues for duplicates.
+          required: true
