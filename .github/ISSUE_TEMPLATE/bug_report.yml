@@ -12,7 +12,7 @@ body:
     attributes:
       label: RDESK-Util version
       description: Shown in the title bar, the CLI, or the release you downloaded.
-      placeholder: "1.2.0"
+      placeholder: "1.2.1"
     validations:
       required: true
   - type: input

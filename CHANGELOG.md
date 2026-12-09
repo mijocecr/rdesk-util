@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1 (2026-12-09)
+
+- Maintenance release; no changes to the remote desktop protocol or the UI.
+- Added CI, security and contribution documentation, issue templates and a pull
+  request template.
+- Moved the GUI design specification to `docs/DESIGN.md`.
+- Updated the desktop entry categories and keywords.
+
 ## 1.2.0 (2026-12-02)
 
 - Bidirectional clipboard synchronization over the TCP control channel: text,
