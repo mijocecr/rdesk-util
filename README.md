@@ -16,8 +16,8 @@
 RDESK -> (Remote Desktop)
 
 RDESK‑Util is a remote desktop utility for Linux Wayland systems. It lets you
-view and control another Linux machine over a LAN or Tailscale connection, with
-a desktop GUI built for the same workflow as the other `-Util` projects.
+view and control another Linux machine over a local network (LAN) or over
+Tailscale, from a desktop graphical interface.
 
 The **host** shares its screen through the desktop portal and PipeWire and
 accepts remote input through libei/EIS. The **client** displays the remote
@@ -37,8 +37,8 @@ also be shared automatically when both peers support it.
 
 The window shows the LAN/Tailscale status cards, a shared host/IP and token bar,
 a single Connection/Screen tab with quick-connection cards, and a log tab.
-Starting a host or connecting shows the same loading dialog as the rest of the
-`-Util` suite; **Alt+Enter** toggles fullscreen and **Esc** exits it.
+Starting a host or connecting shows a loading dialog while the session is being
+prepared; **Alt+Enter** toggles fullscreen and **Esc** exits it.
 
 The full layout and interaction specification lives in
 [docs/DESIGN.md](docs/DESIGN.md). Recent destinations are stored in
@@ -160,8 +160,7 @@ compilation instructions. The binary is also included in the project as
 
 ## Building a release
 
-The release artifacts are generated with the same script used by the other
-`-Util` projects:
+The release artifacts are generated with the included build script:
 
 ```bash
 scripts/build-release.sh
