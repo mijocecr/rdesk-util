@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using RDESK_Util.Helpers;
 
 
 
@@ -355,15 +356,8 @@ public sealed unsafe class WaylanSession : IDisposable
         if (_disposed) return;
         _disposed = true;
 
-        if (_core != IntPtr.Zero)
-        {
-            WaylanNative.waylan_core_stop(_core);
-            WaylanNative.waylan_core_set_frame_callback(_core, null, IntPtr.Zero);
-            WaylanNative.waylan_core_set_clipboard_callbacks(_core, null, null, IntPtr.Zero);
-            WaylanNative.waylan_core_destroy(_core);
-            _core = IntPtr.Zero;
-        }
-
+        // The Avalonia bitmap is UI-affine and cheap to release: do it here,
+        // on the caller (UI) thread. The native shutdown is the expensive part.
         lock (_lock)
         {
             _bitmap?.Dispose();
@@ -371,8 +365,35 @@ public sealed unsafe class WaylanSession : IDisposable
             _staging = Array.Empty<byte>();
         }
 
-        _callbackPin = null;
-        _clipboardOwnerCallbackPin = null;
-        _clipboardTransferCallbackPin = null;
+        IntPtr core = _core;
+        if (core == IntPtr.Zero) return;
+        _core = IntPtr.Zero;
+
+        // waylan_core_stop() joins the native GLib/ei/clipboard threads and
+        // waylan_core_destroy() tears down PipeWire. Both can block for a long
+        // time. StopAll() is reached from UI handlers, including loading-dialog
+        // cancellation, so this must never run on the UI thread.
+        _ = UiOffload.RunAsync(() =>
+        {
+            try
+            {
+                WaylanNative.waylan_core_stop(core);
+                WaylanNative.waylan_core_set_frame_callback(core, null, IntPtr.Zero);
+                WaylanNative.waylan_core_set_clipboard_callbacks(core, null, null, IntPtr.Zero);
+                WaylanNative.waylan_core_destroy(core);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[WaylanSession] shutdown failed: {ex.Message}");
+            }
+            finally
+            {
+                // The pinned delegates must stay alive until native code has
+                // dropped its function pointers, so clear them only afterwards.
+                _callbackPin = null;
+                _clipboardOwnerCallbackPin = null;
+                _clipboardTransferCallbackPin = null;
+            }
+        });
     }
 }

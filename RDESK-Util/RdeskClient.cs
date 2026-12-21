@@ -7,12 +7,13 @@ using System.IO;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
-using SkiaSharp; // decodificación JPEG del frame
+using RDESK_Util.Helpers;
 
 
 
@@ -33,6 +34,13 @@ public sealed class RdeskClient : IDisposable
     private Task? _udpLoopTask;
     private Task? _controlLoopTask;
     private uint _clipboardSequence;
+
+    // JPEG decode used to run on the UI thread up to 24 times per second.
+    // A single ordered worker decodes on a background thread and only posts
+    // the finished BGRA buffer to the UI for the cheap bitmap copy.
+    private readonly record struct DecodeJob(byte[] Jpeg, int Width, int Height);
+    private Channel<DecodeJob>? _decodeChannel;
+    private Task? _decodeWorker;
 
     // Estado de reensamblaje del frame activo
     private uint _currentFrameId;
@@ -80,6 +88,14 @@ public sealed class RdeskClient : IDisposable
         if (_cts != null) return;
 
         _cts = CancellationTokenSource.CreateLinkedTokenSource(externalCt);
+
+        _decodeChannel = Channel.CreateBounded<DecodeJob>(new BoundedChannelOptions(3)
+        {
+            FullMode = BoundedChannelFullMode.DropOldest,
+            SingleReader = true,
+            SingleWriter = false
+        });
+        _decodeWorker = Task.Run(() => DecodeWorkerLoopAsync(_cts.Token));
 
         _udpReceiver = new UdpClient(_videoPort);
         _udpReceiver.Client.ReceiveBufferSize = 4 * 1024 * 1024;
@@ -282,15 +298,50 @@ public sealed class RdeskClient : IDisposable
             }
         }
 
-        if (completedJpeg != null)
+        if (completedJpeg != null && _decodeChannel != null)
         {
-            Dispatcher.UIThread.Post(
-                () => RenderCompletedFrameOnUi(completedJpeg, completedW, completedH),
-                DispatcherPriority.Render);
+            // El canal acotado descarta los frames antiguos si el
+            // decodificador se atrasa.
+            _decodeChannel.Writer.TryWrite(
+                new DecodeJob(completedJpeg, completedW, completedH));
         }
     }
 
-    private unsafe void RenderCompletedFrameOnUi(byte[] jpeg, int w, int h)
+    private async Task DecodeWorkerLoopAsync(CancellationToken ct)
+    {
+        Channel<DecodeJob> channel = _decodeChannel!;
+        while (true)
+        {
+            DecodeJob job;
+            try
+            {
+                job = await channel.Reader.ReadAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { break; }
+            catch (ChannelClosedException) { break; }
+
+            byte[]? bgra = null;
+            try
+            {
+                int stride = job.Width * 4;
+                bgra = FrameCodec.DecodeBgra(job.Jpeg, job.Width, job.Height, stride);
+            }
+            catch
+            {
+                // A damaged frame must not stop the video pipeline.
+            }
+
+            if (bgra != null && !_disposed)
+            {
+                int w = job.Width, h = job.Height, stride = w * 4;
+                Dispatcher.UIThread.Post(
+                    () => ApplyDecodedFrame(bgra, w, h, stride),
+                    DispatcherPriority.Render);
+            }
+        }
+    }
+
+    private unsafe void ApplyDecodedFrame(byte[] bgra, int w, int h, int stride)
     {
         if (_disposed) return;
 
@@ -304,13 +355,19 @@ public sealed class RdeskClient : IDisposable
                 AlphaFormat.Premul);
         }
 
-        // Decodificar JPEG directamente sobre el framebuffer de Avalonia.
-        using SKImage? image = SKImage.FromEncodedData(jpeg);
-        if (image == null) return;
-
         using ILockedFramebuffer fb = _bitmap.Lock();
-        var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul);
-        image.ReadPixels(info, (IntPtr)fb.Address, fb.RowBytes);
+        int rowBytes = Math.Min(stride, fb.RowBytes);
+        fixed (byte* src = bgra)
+        {
+            for (int y = 0; y < h; y++)
+            {
+                Buffer.MemoryCopy(
+                    src + (y * stride),
+                    (byte*)fb.Address + (y * fb.RowBytes),
+                    fb.RowBytes,
+                    rowBytes);
+            }
+        }
 
         FrameRendered?.Invoke(_bitmap);
     }
@@ -462,19 +519,31 @@ public sealed class RdeskClient : IDisposable
         if (_disposed) return;
         _disposed = true;
 
-        _cts?.Cancel();
+        CancellationTokenSource? cts = _cts;
+        cts?.Cancel();
 
         try { _udpReceiver?.Dispose(); } catch { }
         try { _tcpStream?.Dispose(); } catch { }
         try { _tcpClient?.Dispose(); } catch { }
-        try { _udpLoopTask?.Wait(TimeSpan.FromSeconds(1)); } catch { }
-        try { _controlLoopTask?.Wait(TimeSpan.FromSeconds(1)); } catch { }
+
+        // Joining the receive loops here froze the UI for up to two seconds.
+        // Cancellation and socket disposal stop them; observe the loops and
+        // release the CTS once they are done.
+        _decodeChannel?.Writer.TryComplete();
 
         _bitmap?.Dispose();
         _bitmap = null;
-
         _clipboardSendLock.Dispose();
-        _cts?.Dispose();
+
+        Task udp = _udpLoopTask ?? Task.CompletedTask;
+        Task control = _controlLoopTask ?? Task.CompletedTask;
+        Task decode = _decodeWorker ?? Task.CompletedTask;
+        _ = Task.WhenAll(udp, control, decode).ContinueWith(
+            _ => cts?.Dispose(),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
         _cts = null;
     }
 }

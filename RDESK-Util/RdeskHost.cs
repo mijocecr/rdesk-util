@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-using SkiaSharp; // codificación JPEG del frame
+using System.Threading.Channels;
+using RDESK_Util.Helpers;
 
 namespace RDESK_Util;
 
@@ -13,6 +14,7 @@ using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 
 
 
@@ -31,6 +33,13 @@ public sealed class RdeskHost : IDisposable
     private IPEndPoint? _clientVideoEndpoint;
     private CancellationTokenSource? _cts;
     private Task? _acceptLoopTask;
+
+    // JPEG encoding and UDP chunking used to run inline on the UI thread at
+    // ~24 fps, starving the "waiting for a client" loading dialog. Frames are
+    // copied on the UI thread and encoded/sent by a single ordered worker.
+    private readonly record struct FrameJob(byte[] Bgra, int Width, int Height, int Stride);
+    private Channel<FrameJob>? _frameChannel;
+    private Task? _frameWorker;
 
     private readonly Dictionary<string, DateTime> _lastInputLog = new();
     private readonly Dictionary<string, byte[]> _clipboardData = new(StringComparer.OrdinalIgnoreCase);
@@ -83,6 +92,14 @@ public sealed class RdeskHost : IDisposable
         _udpSender = new UdpClient();
         _tcpListener = new TcpListener(IPAddress.Any, _controlPort);
         _tcpListener.Start();
+
+        _frameChannel = Channel.CreateBounded<FrameJob>(new BoundedChannelOptions(3)
+        {
+            FullMode = BoundedChannelFullMode.DropOldest,
+            SingleReader = true,
+            SingleWriter = false
+        });
+        _frameWorker = Task.Run(() => FrameWorkerLoopAsync(_cts.Token));
 
         _session.FrameRendered += OnFrameRendered;
         if (_session.ClipboardSupported)
@@ -631,7 +648,7 @@ public sealed class RdeskHost : IDisposable
 
     private unsafe void OnFrameRendered(WriteableBitmap bitmap)
     {
-        if (_disposed || _udpSender == null) return;
+        if (_disposed || _udpSender == null || _frameChannel == null) return;
 
         // Limite de fps: el portal entrega ~24, pero no saturamos la LAN.
         long nowMs = Environment.TickCount64;
@@ -647,27 +664,94 @@ public sealed class RdeskHost : IDisposable
         {
             targetEp = _clientVideoEndpoint;
         }
-
         if (targetEp == null) return;
 
         int width = bitmap.PixelSize.Width;
         int height = bitmap.PixelSize.Height;
         if (width <= 0 || height <= 0) return;
 
-        using var fb = bitmap.Lock();
+        // Solo la copia de pixeles ocurre en la UI; la codificación JPEG y los
+        // envíos UDP van en un worker para no congelar el diálogo de carga.
+        int stride = width * 4;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(stride * height);
+        try
+        {
+            using ILockedFramebuffer fb = bitmap.Lock();
+            int rowBytes = Math.Min(stride, fb.RowBytes);
+            fixed (byte* dst = buffer)
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    Buffer.MemoryCopy(
+                        (byte*)fb.Address + (y * fb.RowBytes),
+                        dst + (y * stride),
+                        stride,
+                        rowBytes);
+                }
+            }
+        }
+        catch
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+            return;
+        }
+
+        // El canal acotado descarta automaticamente los frames antiguos si el
+        // codificador se atrasa, para no acumular memoria ni latencia.
+        if (!_frameChannel.Writer.TryWrite(new FrameJob(buffer, width, height, stride)))
+            ArrayPool<byte>.Shared.Return(buffer);
+    }
+
+    private async Task FrameWorkerLoopAsync(CancellationToken ct)
+    {
+        Channel<FrameJob> channel = _frameChannel!;
+        while (true)
+        {
+            FrameJob job;
+            try
+            {
+                job = await channel.Reader.ReadAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { break; }
+            catch (ChannelClosedException) { break; }
+
+            try
+            {
+                EncodeAndSend(job);
+            }
+            catch (Exception ex)
+            {
+                EmitLog($"Frame encode/send failed: {ex.Message}");
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(job.Bgra);
+            }
+        }
+
+        while (channel.Reader.TryRead(out FrameJob pending))
+            ArrayPool<byte>.Shared.Return(pending.Bgra);
+    }
+
+    private unsafe void EncodeAndSend(FrameJob job)
+    {
+        if (_disposed || _udpSender == null) return;
+
+        IPEndPoint? targetEp;
+        lock (_stateLock)
+        {
+            targetEp = _clientVideoEndpoint;
+        }
+        if (targetEp == null) return;
 
         // Comprimir BGRA -> JPEG (~100-300 KB en vez de ~8 MB por frame).
-        var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        using var pixmap = new SKPixmap(info, (IntPtr)fb.Address, fb.RowBytes);
-        using var image = SKImage.FromPixels(pixmap);
-        using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, 80);
-        if (encoded == null) return;
-        byte[] jpeg = encoded.ToArray();
+        byte[]? jpeg = FrameCodec.EncodeJpeg(job.Bgra, job.Width, job.Height, job.Stride);
+        if (jpeg == null) return;
 
         lock (_stateLock)
         {
-            _lastWidth = (uint)width;
-            _lastHeight = (uint)height;
+            _lastWidth = (uint)job.Width;
+            _lastHeight = (uint)job.Height;
         }
 
         uint frameId = Interlocked.Increment(ref _frameCounter);
@@ -688,8 +772,8 @@ public sealed class RdeskHost : IDisposable
                 var header = new RdeskVideoChunkHeader
                 {
                     FrameId = frameId,
-                    Width = (uint)width,
-                    Height = (uint)height,
+                    Width = (uint)job.Width,
+                    Height = (uint)job.Height,
                     FrameBytes = (uint)frameBytes,
                     ChunkIndex = i,
                     ChunkCount = (ushort)chunkCount,
@@ -801,13 +885,25 @@ public sealed class RdeskHost : IDisposable
         {
             _clipboardStream = null;
         }
-        _cts?.Cancel();
+        CancellationTokenSource? cts = _cts;
+        cts?.Cancel();
+
+        // Joining the accept/frame loops here froze the UI for up to a second
+        // on disconnect. Cancellation plus socket disposal stops them on their
+        // own; observe them and release the CTS when both have finished.
+        _frameChannel?.Writer.TryComplete();
 
         try { _tcpListener?.Stop(); } catch { }
         try { _udpSender?.Dispose(); } catch { }
-        try { _acceptLoopTask?.Wait(TimeSpan.FromSeconds(1)); } catch { }
 
-        _cts?.Dispose();
+        Task acceptLoop = _acceptLoopTask ?? Task.CompletedTask;
+        Task frameWorker = _frameWorker ?? Task.CompletedTask;
+        _ = Task.WhenAll(acceptLoop, frameWorker).ContinueWith(
+            _ => cts?.Dispose(),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
         _cts = null;
     }
 }

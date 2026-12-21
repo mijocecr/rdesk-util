@@ -26,6 +26,15 @@ public static class LoadingService
 
     public static IDisposable Show(string message, Window? owner = null)
     {
+        // Callers normally run on the UI thread, but a background operation may
+        // need a dialog too. Creating or mutating a Window off the dispatcher
+        // would throw (or corrupt state), so marshal before doing any work.
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            return Dispatcher.UIThread.InvokeAsync(() => Show(message, owner))
+                .GetAwaiter().GetResult();
+        }
+
         Dispatcher.UIThread.VerifyAccess();
 
         lock (Sync)

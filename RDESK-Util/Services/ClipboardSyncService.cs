@@ -13,6 +13,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using RDESK_Util.Helpers;
 
 /// <summary>
 /// Mirrors the local clipboard to the remote host while a client session is
@@ -131,7 +132,7 @@ internal sealed class ClipboardSyncService : IDisposable
                     var info = new FileInfo(path);
                     if (!info.Exists || info.Length > RdeskProtocol.MaxClipboardBytes - total)
                         continue;
-                    byte[] content = File.ReadAllBytes(path);
+                    byte[] content = await UiOffload.ReadFileAsync(path).ConfigureAwait(true);
                     total += content.Length;
                     payloads.Add(new RdeskClipboardFile(info.Name, content));
                 }
@@ -178,7 +179,8 @@ internal sealed class ClipboardSyncService : IDisposable
             {
                 try
                 {
-                    var bitmap = new Bitmap(new MemoryStream(image.Data));
+                    var bitmap = await UiOffload.RunAsync(
+                        () => new Bitmap(new MemoryStream(image.Data))).ConfigureAwait(true);
                     _appliedBitmap?.Dispose();
                     _appliedBitmap = bitmap;
                     var bitmapItem = new DataTransferItem();
@@ -203,7 +205,7 @@ internal sealed class ClipboardSyncService : IDisposable
                         string name = Path.GetFileName(file.Name);
                         if (string.IsNullOrWhiteSpace(name)) continue;
                         string path = Path.Combine(_receiveDirectory, name);
-                        File.WriteAllBytes(path, file.Content);
+                        await UiOffload.WriteFileAsync(path, file.Content).ConfigureAwait(true);
                         IStorageItem? storage = await _storageProvider
                             .TryGetFileFromPathAsync(path).ConfigureAwait(true);
                         if (storage != null)
