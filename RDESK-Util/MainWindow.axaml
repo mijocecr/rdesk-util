@@ -23,7 +23,7 @@
                 BorderThickness="0,0,0,1">
             <!-- Cuatro columnas: el titulo se centra en las dos de la izquierda
                  y cada tarjeta ocupa una de las dos de la derecha. -->
-            <Grid ColumnDefinitions="*,*,Auto,Auto"
+            <Grid ColumnDefinitions="*,*,Auto,Auto,Auto"
                   ColumnSpacing="8"
                   Margin="0,0,12,0"
                   VerticalAlignment="Center">
@@ -71,6 +71,13 @@
                                    TextAlignment="Center" />
                     </StackPanel>
                 </Border>
+                <Button Grid.Column="4"
+                        Content="About"
+                        VerticalAlignment="Top"
+                        HorizontalAlignment="Right"
+                        Padding="12,4"
+                        Click="OnAbout"/>
+
                 <Border Grid.Column="3" Classes="StatusCard" MinWidth="176"
                         ToolTip.Tip="Tailscale service status and address">
                     <StackPanel Spacing="2" HorizontalAlignment="Center">

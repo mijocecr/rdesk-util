@@ -13,6 +13,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using RDESK_Util.Helpers;
 using RDESK_Util.Services;
+using RDESK_Util.Views;
 
 namespace RDESK_Util;
 
@@ -99,6 +100,12 @@ public partial class MainWindow : Window
     }
 
     // ---------- GUI ----------
+
+    private async void OnAbout(object? sender, RoutedEventArgs e)
+    {
+        // Read-only window: it does not probe the network or change sessions.
+        await new AboutDialog().ShowDialog(this);
+    }
 
     private void InitializeUi()
     {

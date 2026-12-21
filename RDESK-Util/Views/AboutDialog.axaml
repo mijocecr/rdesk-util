@@ -1,0 +1,114 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="RDESK_Util.Views.AboutDialog"
+        Width="520" Height="470"
+        MinWidth="460" MinHeight="420"
+        Title="About RDESK-Util"
+        WindowStartupLocation="CenterOwner"
+        CanResize="False"
+        CanMinimize="False"
+        CanMaximize="False"
+        Background="{DynamicResource RdeskBackground}"
+        Foreground="{DynamicResource RdeskText}"
+        KeyDown="OnWindowKeyDown">
+
+    <Border Margin="12"
+            Padding="16"
+            CornerRadius="10"
+            Background="{DynamicResource RdeskPanel}"
+            BorderBrush="{DynamicResource RdeskBorder}"
+            BorderThickness="1.4">
+
+        <DockPanel LastChildFill="True">
+
+            <StackPanel DockPanel.Dock="Bottom"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Center"
+                        Spacing="10"
+                        Margin="0,16,0,0">
+                <Button Content="Close"
+                        Width="110"
+                        HorizontalContentAlignment="Center"
+                        Classes="Accent"
+                        Click="OnClose"/>
+            </StackPanel>
+
+            <StackPanel Spacing="12">
+
+                <StackPanel Orientation="Horizontal" Spacing="14">
+                    <Image Source="/Assets/rdesk-util.png"
+                           Width="64" Height="64"
+                           Stretch="Uniform"/>
+                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                        <TextBlock Text="RDESK-Util"
+                                   FontSize="26"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource RdeskAccent}"/>
+                        <TextBlock x:Name="VersionText"
+                                   Text="Version"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource RdeskTextDim}"/>
+                        <TextBlock Text="Remote desktop over Wayland / EIS"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource RdeskTextDim}"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <TextBlock TextWrapping="Wrap"
+                           FontSize="12.5"
+                           Foreground="{DynamicResource RdeskText}"
+                           Text="RDESK-Util lets you view and control another Linux machine over a LAN or Tailscale. The host shares its screen through the desktop portal and PipeWire and receives input through libei/EIS; the client displays the remote screen and sends input and clipboard data back."/>
+
+                <Border Background="{DynamicResource RdeskCard}"
+                        BorderBrush="{DynamicResource RdeskBorder}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="10,8">
+                    <Grid RowDefinitions="Auto,Auto,Auto,Auto"
+                          ColumnDefinitions="100,*"
+                          RowSpacing="6">
+
+                        <TextBlock Grid.Row="0" Grid.Column="0"
+                                   Text="Author"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource RdeskTextDim}"/>
+                        <TextBlock Grid.Row="0" Grid.Column="1"
+                                   Text="Miguel Cerrato"
+                                   Foreground="{DynamicResource RdeskText}"/>
+
+                        <TextBlock Grid.Row="1" Grid.Column="0"
+                                   Text="License"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource RdeskTextDim}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1"
+                                   Text="MIT"
+                                   Foreground="{DynamicResource RdeskText}"/>
+
+                        <TextBlock Grid.Row="2" Grid.Column="0"
+                                   Text="Runtime"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource RdeskTextDim}"/>
+                        <TextBlock x:Name="RuntimeText"
+                                   Grid.Row="2" Grid.Column="1"
+                                   Text=""
+                                   Foreground="{DynamicResource RdeskText}"/>
+
+                        <TextBlock Grid.Row="3" Grid.Column="0"
+                                   Text="Project"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource RdeskTextDim}"/>
+                        <SelectableTextBlock Grid.Row="3" Grid.Column="1"
+                                             Text="https://github.com/mijocecr/rdesk-util"
+                                             Foreground="{DynamicResource RdeskText}"
+                                             TextWrapping="Wrap"/>
+                    </Grid>
+                </Border>
+
+                <TextBlock Text="User manuals and documentation are available in the project repository and in the installed docs directory."
+                           TextWrapping="Wrap"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource RdeskTextDim}"/>
+            </StackPanel>
+        </DockPanel>
+    </Border>
+</Window>
