@@ -35,7 +35,15 @@
     <category>Network</category>
   </categories>
 
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/mijocecr/rdesk-util/main/packaging/rdesk-util.png</image>
+      <caption>RDESK Util main window</caption>
+    </screenshot>
+  </screenshots>
+
   <releases>
+    <release version="1.2.2" date="2026-12-21"/>
     <release version="1.2.1" date="2026-12-09"/>
     <release version="1.2.0" date="2026-12-02"/>
     <release version="1.0" date="2026-11-29"/>
