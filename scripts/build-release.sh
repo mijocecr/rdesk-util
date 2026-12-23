@@ -123,7 +123,7 @@ if [[ -n "${APPIMAGETOOL:-}" ]]; then
     cp "$ROOT/packaging/AppRun" "$APPDIR/AppRun"
     # The AppImage names the desktop file after its reverse-DNS component id.
     # appimagetool looks for the AppStream metadata in
-    # usr/share/metainfo/<desktop-basename>.appdata.xml, and appstreamcli
+    # usr/share/metainfo/<desktop-basename>.metainfo.xml, and appstreamcli
     # requires that file to be named after the component id, so both names must
     # match. The AUR tarball keeps the plain "rdesk-util.desktop" name.
     cp "$ROOT/packaging/rdesk-util.desktop" "$APPDIR/io.github.mijocecr.RdeskUtil.desktop"
@@ -131,7 +131,7 @@ if [[ -n "${APPIMAGETOOL:-}" ]]; then
     cp "$ROOT/packaging/rdesk-util.png" "$APPDIR/rdesk-util.png"
     cp "$ROOT/packaging/rdesk-util.png" "$APPDIR/usr/share/icons/hicolor/1024x1024/apps/rdesk-util.png"
     install -Dm644 "$ROOT/packaging/io.github.mijocecr.RdeskUtil.metainfo.xml" \
-        "$APPDIR/usr/share/metainfo/io.github.mijocecr.RdeskUtil.appdata.xml"
+        "$APPDIR/usr/share/metainfo/io.github.mijocecr.RdeskUtil.metainfo.xml"
     ln -sf rdesk-util.png "$APPDIR/.DirIcon"
     chmod +x "$APPDIR/AppRun" "$APPDIR/usr/bin/RDESK-Util"
     # The publish output marks some files as executable only for the owner
