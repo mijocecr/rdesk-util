@@ -1,5 +1,9 @@
 ---
 
+🌐  English | [Español](assets/readme-es.md)
+
+---
+
 <img width="2050" height="1165" alt="image" src="https://github.com/user-attachments/assets/3834b865-ced6-4ed6-9feb-86e8ddcae1b2" />
 
 
